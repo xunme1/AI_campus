@@ -1,0 +1,174 @@
+import { defineEvent } from '../registry'
+
+/** 校园场景专属事件示例（按当前所在地点动态暴露给 LLM） */
+export const campusEvents = [
+  defineEvent<{ slots: number }>({
+    id: 'sleep_in_dorm',
+    name: '在宿舍睡觉',
+    category: 'solo',
+    description: '在自己宿舍的单人床上睡觉或午休，大幅恢复精力。睡眠中不会被路人打扰。',
+    scope: {
+      kind: 'locales',
+      locales: ['home_*'],
+      props: ['bed'],
+    },
+    timing: { kind: 'bounded', minSlots: 4, maxSlots: 108 },
+    interruptible: false,
+    effects: {
+      energyDeltaPerSlot: 8,
+      hungerDeltaPerSlot: 0.5,
+    },
+    visual: {
+      verb: '睡觉',
+      poseHint: 'sleep',
+      propAnchor: 'bed',
+      bubbleTemplate: '晚安，好好睡一觉……',
+      visualNotes: '小人走到宿舍单人床边躺下闭眼，头顶周期性飘出 zzz 粒子特效；鼠标悬停掀开屋顶可见睡姿。',
+    },
+    status: 'ready',
+  }),
+
+  defineEvent<{ meal_note?: string }>({
+    id: 'eat_at_canteen',
+    name: '在校园食堂用餐',
+    category: 'solo',
+    description: '在食堂递餐口打饭后坐到餐桌旁享用正餐，快速消除饥饿感。',
+    scope: {
+      kind: 'locales',
+      locales: ['indoor_dining_hall'],
+      props: ['dining_table'],
+    },
+    timing: { kind: 'fixed', slots: 4 },
+    interruptible: true,
+    parameters: {
+      meal_note: { type: 'string', description: '今天想吃什么（如：热面、盖浇饭）' },
+    },
+    effects: {
+      hungerDeltaOnFinish: -75,
+      energyDeltaOnFinish: 12,
+    },
+    visual: {
+      verb: '吃饭',
+      poseHint: 'eat',
+      propAnchor: 'dining_table',
+      bubbleTemplate: (_ctx, args) => (args.meal_note ? `吃点${String(args.meal_note)}真舒服！` : '食堂的饭真香！'),
+      visualNotes: '小人走到食堂餐桌旁坐下，触发内置 eat 端碗吃饭动画并冒出食物热气（steam 特效）。',
+    },
+    status: 'ready',
+  }),
+
+  defineEvent<{ slots: number; topic?: string; book_title?: string }>({
+    id: 'study_in_library',
+    name: '在图书馆阅读或自习',
+    category: 'solo',
+    description: '在图书馆阅读桌或写作桌专注看书、写作业或查资料。',
+    scope: {
+      kind: 'locales',
+      locales: ['indoor_library'],
+      props: ['reading_table'],
+    },
+    timing: { kind: 'bounded', minSlots: 4, maxSlots: 24 },
+    interruptible: true,
+    parameters: {
+      topic: { type: 'string', description: '自习或研究主题（可选）' },
+      book_title: { type: 'string', description: '正在阅读的馆内书名（可选）' },
+    },
+    effects: {
+      energyDeltaPerSlot: -2,
+      hungerDeltaPerSlot: 1.5,
+    },
+    visual: {
+      verb: '阅读',
+      poseHint: 'read',
+      propAnchor: 'reading_table',
+      bubbleTemplate: (_ctx, args) =>
+        args.book_title
+          ? `正在读《${String(args.book_title)}》`
+          : args.topic
+            ? `专注研究：${String(args.topic)}`
+            : '安静看会儿书……',
+      visualNotes: '小人走到图书馆阅读桌或写作桌前，触发内置 read 翻书姿势（若 topic 包含写作/画图可切换 write 姿势）。',
+    },
+    status: 'ready',
+  }),
+
+  defineEvent<{ slots: number; drink?: string }>({
+    id: 'drink_at_cafe',
+    name: '在校园咖啡厅喝咖啡放松',
+    category: 'solo',
+    description: '在花房咖啡厅点一杯饮品或小甜点，坐下来休息提神、整理思路。',
+    scope: {
+      kind: 'locales',
+      locales: ['indoor_flower_cafe'],
+      props: ['seat'],
+    },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 8 },
+    interruptible: true,
+    parameters: {
+      drink: { type: 'string', description: '想点的饮品（如：拿铁、手冲咖啡、抹茶蛋糕）' },
+    },
+    effects: {
+      energyDeltaPerSlot: 5,
+      hungerDeltaOnFinish: -20,
+    },
+    visual: {
+      verb: '喝咖啡',
+      poseHint: 'drink',
+      propAnchor: 'small_table_greenhouse_chair_south__seat',
+      bubbleTemplate: (_ctx, args) => (args.drink ? `来一杯${String(args.drink)}提提神~` : '咖啡香气真让人放松'),
+      visualNotes: '小人先靠近点单柜台停顿片刻，再坐到咖啡厅花房座位或主厅座位，触发 drink 端杯姿势与轻微热气特效。',
+    },
+    status: 'draft',
+  }),
+
+  defineEvent<{ slots: number }>({
+    id: 'jog_at_sports_field',
+    name: '在运动场慢跑锻炼',
+    category: 'solo',
+    description: '沿着运动场的红白塑胶跑道慢跑刷圈，锻炼身体但会消耗精力并增加饥饿感。',
+    scope: {
+      kind: 'locales',
+      locales: ['outdoor_sports_field'],
+    },
+    timing: { kind: 'bounded', minSlots: 3, maxSlots: 12 },
+    interruptible: true,
+    effects: {
+      energyDeltaPerSlot: -4,
+      hungerDeltaPerSlot: 3,
+    },
+    visual: {
+      verb: '跑步锻炼',
+      poseHint: 'busy',
+      bubbleTemplate: '绕着操场再跑两圈！',
+      visualNotes: '小人在运动场塑胶跑道区域沿椭圆轨迹较快步速循环慢跑（可加速走路帧率），结束后走到场边长椅擦汗歇脚。',
+    },
+    status: 'draft',
+  }),
+
+  defineEvent<{ title: string; content: string; linked_event_id?: string }>({
+    id: 'post_campus_bulletin',
+    name: '在中心广场张贴校园海报',
+    category: 'social',
+    description: '在中心广场校园公告栏张贴活动通知、读书派对海报或寻物启事，所有路过查看公告栏的人都能看见。',
+    scope: {
+      kind: 'locales',
+      locales: ['outdoor_plaza_01'],
+      props: ['plaza_bulletin_board'],
+    },
+    timing: { kind: 'fixed', slots: 1 },
+    interruptible: true,
+    parameters: {
+      title: { type: 'string', required: true, description: '海报标题' },
+      content: { type: 'string', required: true, description: '海报正文（含时间、地点、欢迎谁来）' },
+      linked_event_id: { type: 'string', description: '关联的聚会/派对事件 ID（可选）' },
+    },
+    visual: {
+      verb: '张贴海报',
+      poseHint: 'post',
+      propAnchor: 'plaza_bulletin_board',
+      bubbleTemplate: (_ctx, args) => `贴好了！「${String(args.title)}」`,
+      visualNotes: '小人走到中心广场公告栏正前方，触发内置 post 张贴动作，并在头顶弹出刚贴出的海报标题气泡。',
+    },
+    status: 'draft',
+  }),
+] as const
