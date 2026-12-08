@@ -1,0 +1,2809 @@
+{
+  "schema_version": 1,
+  "map_id": "jinghu-campus",
+  "map_hash": "7235943af082dc7436fa342aae136c365b1c08b9c96289d73ba971bb19631592",
+  "locales": [
+    {
+      "id": "outdoor_fountain_01",
+      "name": "思源喷泉",
+      "category": "校园地标",
+      "indoor": false,
+      "arrival_node": "arrival_fountain",
+      "props": [
+        {
+          "id": "fountain_rim_seat",
+          "name": "喷泉石沿座位",
+          "definition": "core:seat@2"
+        }
+      ]
+    },
+    {
+      "id": "outdoor_plaza_01",
+      "name": "中心广场",
+      "category": "校园广场",
+      "indoor": false,
+      "arrival_node": "arrival_plaza",
+      "props": [
+        {
+          "id": "plaza_bulletin_board",
+          "name": "校园公告栏",
+          "definition": "core:bulletin_board@1"
+        },
+        {
+          "id": "plaza_west_bench",
+          "name": "广场西侧长椅",
+          "definition": "core:seat@2"
+        },
+        {
+          "id": "plaza_east_bench",
+          "name": "广场东侧长椅",
+          "definition": "core:seat@2"
+        },
+        {
+          "id": "plaza_north_bench",
+          "name": "广场北侧长椅",
+          "definition": "core:seat@2"
+        }
+      ]
+    },
+    {
+      "id": "outdoor_sports_field",
+      "name": "运动场",
+      "category": "运动场地",
+      "indoor": false,
+      "arrival_node": "arrival_sports",
+      "props": [
+        {
+          "id": "athletics_bench_west",
+          "name": "田径场西侧休息椅",
+          "definition": "core:seat@2"
+        },
+        {
+          "id": "athletics_bench_east",
+          "name": "田径场东侧休息椅",
+          "definition": "core:seat@2"
+        }
+      ]
+    },
+    {
+      "id": "outdoor_mirror_lake",
+      "name": "镜湖",
+      "category": "滨水绿地",
+      "indoor": false,
+      "arrival_node": "arrival_lake",
+      "props": [
+        {
+          "id": "lake_promenade_bench",
+          "name": "镜湖南岸观景椅",
+          "definition": "core:seat@2"
+        }
+      ]
+    },
+    {
+      "id": "home_01",
+      "name": "宿舍101",
+      "category": "学生宿舍",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_home_01",
+      "props": [
+        {
+          "id": "home_01_single_bed_01__use_bed",
+          "name": "宿舍101单人床",
+          "definition": "core:bed@2"
+        },
+        {
+          "id": "extra__dry_rations_home_01",
+          "name": "干粮袋",
+          "definition": "core:rations@2"
+        },
+        {
+          "id": "water_supply_home_01",
+          "name": "饮用水桶",
+          "definition": "core:drinking_water@1"
+        },
+        {
+          "id": "home_01_study_desk",
+          "name": "宿舍101书桌",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "home_02",
+      "name": "宿舍102",
+      "category": "学生宿舍",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_home_02",
+      "props": [
+        {
+          "id": "home_02_sleep_bed__sleep_side",
+          "name": "宿舍102单人床",
+          "definition": "core:bed@2"
+        },
+        {
+          "id": "extra__dry_rations_home_02",
+          "name": "干粮袋",
+          "definition": "core:rations@2"
+        },
+        {
+          "id": "water_supply_home_02",
+          "name": "饮用水桶",
+          "definition": "core:drinking_water@1"
+        },
+        {
+          "id": "home_02_study_desk",
+          "name": "宿舍102书桌",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "home_03",
+      "name": "宿舍103",
+      "category": "学生宿舍",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_home_03",
+      "props": [
+        {
+          "id": "home_03_sleep_bed__sleep_side",
+          "name": "宿舍103单人床",
+          "definition": "core:bed@2"
+        },
+        {
+          "id": "extra__dry_rations_home_03",
+          "name": "干粮袋",
+          "definition": "core:rations@2"
+        },
+        {
+          "id": "water_supply_home_03",
+          "name": "饮用水桶",
+          "definition": "core:drinking_water@1"
+        },
+        {
+          "id": "home_03_study_desk",
+          "name": "宿舍103书桌",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "home_04",
+      "name": "宿舍104",
+      "category": "学生宿舍",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_home_04",
+      "props": [
+        {
+          "id": "home_04_quiet_bed__sleep_side",
+          "name": "宿舍104单人床",
+          "definition": "core:bed@2"
+        },
+        {
+          "id": "extra__dry_rations_home_04",
+          "name": "干粮袋",
+          "definition": "core:rations@2"
+        },
+        {
+          "id": "water_supply_home_04",
+          "name": "饮用水桶",
+          "definition": "core:drinking_water@1"
+        },
+        {
+          "id": "home_04_study_desk",
+          "name": "宿舍104书桌",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "home_05",
+      "name": "宿舍105",
+      "category": "学生宿舍",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_home_05",
+      "props": [
+        {
+          "id": "home_05_single_bed_01__use_bed",
+          "name": "宿舍105单人床",
+          "definition": "core:bed@2"
+        },
+        {
+          "id": "extra__dry_rations_home_05",
+          "name": "干粮袋",
+          "definition": "core:rations@2"
+        },
+        {
+          "id": "water_supply_home_05",
+          "name": "饮用水桶",
+          "definition": "core:drinking_water@1"
+        },
+        {
+          "id": "home_05_study_desk",
+          "name": "宿舍105书桌",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "home_06",
+      "name": "宿舍106",
+      "category": "学生宿舍",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_home_06",
+      "props": [
+        {
+          "id": "home_06_sleep_bed__sleep_side",
+          "name": "宿舍106单人床",
+          "definition": "core:bed@2"
+        },
+        {
+          "id": "extra__dry_rations_home_06",
+          "name": "干粮袋",
+          "definition": "core:rations@2"
+        },
+        {
+          "id": "water_supply_home_06",
+          "name": "饮用水桶",
+          "definition": "core:drinking_water@1"
+        },
+        {
+          "id": "home_06_study_desk",
+          "name": "宿舍106书桌",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "indoor_teaching_building",
+      "name": "教学楼",
+      "category": "教学设施",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_indoor_teaching_building",
+      "props": [
+        {
+          "id": "lecture_podium",
+          "name": "教师讲台",
+          "definition": "core:prop_c1c10c842b@1"
+        },
+        {
+          "id": "lecture_bulletin",
+          "name": "课程公告板",
+          "definition": "core:bulletin_board@1"
+        },
+        {
+          "id": "lecture_instructor_seat",
+          "name": "讲台座椅",
+          "definition": "core:seat@2"
+        },
+        {
+          "id": "lecture_desk_1",
+          "name": "课桌与座椅 1",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_2",
+          "name": "课桌与座椅 2",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_3",
+          "name": "课桌与座椅 3",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_4",
+          "name": "课桌与座椅 4",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_5",
+          "name": "课桌与座椅 5",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_6",
+          "name": "课桌与座椅 6",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_7",
+          "name": "课桌与座椅 7",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "lecture_desk_8",
+          "name": "课桌与座椅 8",
+          "definition": "core:reading_desk@1"
+        }
+      ]
+    },
+    {
+      "id": "indoor_library",
+      "name": "图书馆",
+      "category": "学术设施",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_indoor_library",
+      "props": [
+        {
+          "id": "checkout_counter_north__service_public",
+          "name": "图书馆借还书柜台",
+          "definition": "core:prop_f3121b95b9@1"
+        },
+        {
+          "id": "checkout_counter_north__service_staff",
+          "name": "图书馆借还书柜台内侧",
+          "definition": "core:prop_bbab22b9f4@1"
+        },
+        {
+          "id": "reading_table_east__use_front",
+          "name": "图书馆东侧阅读桌",
+          "definition": "core:reading_desk@1"
+        },
+        {
+          "id": "reading_table_west__use_front",
+          "name": "图书馆写作桌",
+          "definition": "core:prop_9041ded504@1"
+        },
+        {
+          "id": "returns_book_cart_north_west__returns_front",
+          "name": "图书馆还书车",
+          "definition": "core:prop_637a7dfbd1@1"
+        },
+        {
+          "id": "tall_bookshelf_west_upper__browse",
+          "name": "图书馆西侧高书架",
+          "definition": "core:prop_25a762372b@1"
+        },
+        {
+          "id": "initial:book-5",
+          "name": "如何优雅地迟到",
+          "definition": "core:book-5@1"
+        },
+        {
+          "id": "initial:book-6",
+          "name": "失眠者年鉴",
+          "definition": "core:book-6@1"
+        },
+        {
+          "id": "initial:book-7",
+          "name": "镇上的猫会说话吗",
+          "definition": "core:book-7@1"
+        },
+        {
+          "id": "initial:book-8",
+          "name": "居民手册·第〇版",
+          "definition": "core:book-8@1"
+        },
+        {
+          "id": "initial:book-9",
+          "name": "写给下一位读者",
+          "definition": "core:book-9@1"
+        },
+        {
+          "id": "initial:book-10",
+          "name": "第十三级台阶",
+          "definition": "core:book-10@1"
+        },
+        {
+          "id": "initial:book-11",
+          "name": "最后一班慢船",
+          "definition": "core:book-11@1"
+        }
+      ]
+    },
+    {
+      "id": "indoor_dining_hall",
+      "name": "校园食堂",
+      "category": "校园餐饮",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_indoor_dining_hall",
+      "props": [
+        {
+          "id": "dining_table_west__inspect_north",
+          "name": "校园食堂餐桌东端",
+          "definition": "core:dining_table@2"
+        },
+        {
+          "id": "dining_table_west__inspect_south",
+          "name": "校园食堂西侧餐桌",
+          "definition": "core:dining_table@2"
+        },
+        {
+          "id": "dish_rack_kitchen_east__use_front",
+          "name": "校园食堂餐具架",
+          "definition": "core:prop_4e2a97debc@1"
+        },
+        {
+          "id": "pantry_cabinet_kitchen_east__dough_front",
+          "name": "校园食堂面团操作台",
+          "definition": "core:prop_eb63f82215@1"
+        },
+        {
+          "id": "pantry_cabinet_kitchen_east__open_front",
+          "name": "校园食堂备餐柜",
+          "definition": "core:prop_7055da94bc@1"
+        },
+        {
+          "id": "pantry_cabinet_kitchen_east__serve_front",
+          "name": "校园食堂递餐口",
+          "definition": "core:prop_2bdc99e6dc@1"
+        },
+        {
+          "id": "sink_cabinet_kitchen_west__use_front",
+          "name": "校园食堂水槽",
+          "definition": "core:prop_10f9da8595@1"
+        },
+        {
+          "id": "stove_oven_kitchen_west__use_front",
+          "name": "校园食堂灶台",
+          "definition": "core:prop_c6e9a5d85f@1"
+        }
+      ]
+    },
+    {
+      "id": "indoor_flower_cafe",
+      "name": "校园咖啡厅",
+      "category": "校园餐饮",
+      "indoor": true,
+      "arrival_node": "arrival_aisle_indoor_flower_cafe",
+      "props": [
+        {
+          "id": "espresso_machine_north__barista_use",
+          "name": "校园咖啡厅咖啡机",
+          "definition": "core:coffee_machine@2"
+        },
+        {
+          "id": "pastry_display_west__inspect_display",
+          "name": "校园咖啡厅糕点柜",
+          "definition": "core:prop_d8ed6d0f46@2"
+        },
+        {
+          "id": "service_counter_north__customer_service",
+          "name": "校园咖啡厅点单柜台",
+          "definition": "core:prop_91ab2f9d1f@1"
+        },
+        {
+          "id": "service_counter_north__staff_service",
+          "name": "校园咖啡厅内侧柜台",
+          "definition": "core:prop_1f268c17ba@1"
+        },
+        {
+          "id": "small_table_greenhouse_chair_south__seat",
+          "name": "校园咖啡厅花房座位",
+          "definition": "core:seat@2"
+        },
+        {
+          "id": "west_table_chair_north__seat",
+          "name": "校园咖啡厅西北座椅",
+          "definition": "core:prop_fb48cd2aaf@1"
+        },
+        {
+          "id": "west_table_chair_south__seat",
+          "name": "校园咖啡厅主厅座位",
+          "definition": "core:seat@2"
+        }
+      ]
+    },
+    {
+      "id": "outdoor_road_01",
+      "name": "林荫大道",
+      "category": "校园道路",
+      "indoor": false,
+      "arrival_node": "arrival_avenue",
+      "props": []
+    }
+  ],
+  "nodes": [
+    {
+      "id": "portal_home_01_inside",
+      "space": "home_01",
+      "locale": "home_01",
+      "x": 738.472,
+      "y": 914.4879999999999
+    },
+    {
+      "id": "portal_home_02_inside",
+      "space": "home_02",
+      "locale": "home_02",
+      "x": 1373.548,
+      "y": 914.096
+    },
+    {
+      "id": "portal_home_03_inside",
+      "space": "home_03",
+      "locale": "home_03",
+      "x": 738.548,
+      "y": 1490.096
+    },
+    {
+      "id": "portal_home_04_inside",
+      "space": "home_04",
+      "locale": "home_04",
+      "x": 1373.548,
+      "y": 1490.096
+    },
+    {
+      "id": "portal_home_05_inside",
+      "space": "home_05",
+      "locale": "home_05",
+      "x": 738.472,
+      "y": 2066.4880000000003
+    },
+    {
+      "id": "portal_home_06_inside",
+      "space": "home_06",
+      "locale": "home_06",
+      "x": 1373.548,
+      "y": 2066.096
+    },
+    {
+      "id": "portal_teaching_building_inside",
+      "space": "indoor_teaching_building",
+      "locale": "indoor_teaching_building",
+      "x": 2411.9570000000003,
+      "y": 974.9056
+    },
+    {
+      "id": "portal_library_inside",
+      "space": "indoor_library",
+      "locale": "indoor_library",
+      "x": 3899.9904,
+      "y": 968.4784
+    },
+    {
+      "id": "portal_dining_hall_inside",
+      "space": "indoor_dining_hall",
+      "locale": "indoor_dining_hall",
+      "x": 2216.2392,
+      "y": 3065.056
+    },
+    {
+      "id": "portal_cafe_inside",
+      "space": "indoor_flower_cafe",
+      "locale": "indoor_flower_cafe",
+      "x": 3974.0144,
+      "y": 3066.0304
+    },
+    {
+      "id": "junction_01",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 360,
+      "y": 1128
+    },
+    {
+      "id": "junction_10",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 4500,
+      "y": 1128
+    },
+    {
+      "id": "junction_28",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 600,
+      "y": 2650
+    },
+    {
+      "id": "junction_12",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 360,
+      "y": 1704
+    },
+    {
+      "id": "junction_15",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1836,
+      "y": 1704
+    },
+    {
+      "id": "junction_23",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 360,
+      "y": 2280
+    },
+    {
+      "id": "junction_26",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1836,
+      "y": 2280
+    },
+    {
+      "id": "junction_04",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1836,
+      "y": 1128
+    },
+    {
+      "id": "junction_32",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1740,
+      "y": 3228
+    },
+    {
+      "id": "junction_17",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1836,
+      "y": 1992
+    },
+    {
+      "id": "junction_18",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2588,
+      "y": 1992
+    },
+    {
+      "id": "junction_19",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2932,
+      "y": 1992
+    },
+    {
+      "id": "junction_21",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3744,
+      "y": 1992
+    },
+    {
+      "id": "junction_06",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2760,
+      "y": 1128
+    },
+    {
+      "id": "junction_16",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2760,
+      "y": 1820
+    },
+    {
+      "id": "junction_22",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2760,
+      "y": 2164
+    },
+    {
+      "id": "junction_38",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2760,
+      "y": 3600
+    },
+    {
+      "id": "junction_07",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3432,
+      "y": 1128
+    },
+    {
+      "id": "junction_35",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3432,
+      "y": 3228
+    },
+    {
+      "id": "junction_37",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 4512,
+      "y": 3228
+    },
+    {
+      "id": "arrival_sports",
+      "space": "town_outdoor",
+      "locale": "outdoor_sports_field",
+      "x": 3948,
+      "y": 1992
+    },
+    {
+      "id": "junction_09",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 4368,
+      "y": 1128
+    },
+    {
+      "id": "junction_11",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 4368,
+      "y": 1632
+    },
+    {
+      "id": "junction_27",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 4368,
+      "y": 2352
+    },
+    {
+      "id": "junction_30",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1624,
+      "y": 3072
+    },
+    {
+      "id": "junction_31",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1740,
+      "y": 3072
+    },
+    {
+      "id": "junction_29",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 613,
+      "y": 2830
+    },
+    {
+      "id": "junction_20",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3432,
+      "y": 1992
+    },
+    {
+      "id": "junction_34",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2760,
+      "y": 3228
+    },
+    {
+      "id": "portal_home_01_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 738,
+      "y": 945
+    },
+    {
+      "id": "junction_02",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 738,
+      "y": 1128
+    },
+    {
+      "id": "portal_home_02_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1374,
+      "y": 946
+    },
+    {
+      "id": "junction_03",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1374,
+      "y": 1128
+    },
+    {
+      "id": "portal_home_03_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 739,
+      "y": 1522
+    },
+    {
+      "id": "junction_13",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 739,
+      "y": 1704
+    },
+    {
+      "id": "portal_home_04_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1374,
+      "y": 1522
+    },
+    {
+      "id": "junction_14",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1374,
+      "y": 1704
+    },
+    {
+      "id": "portal_home_05_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 738,
+      "y": 2097
+    },
+    {
+      "id": "junction_24",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 738,
+      "y": 2280
+    },
+    {
+      "id": "portal_home_06_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1374,
+      "y": 2098
+    },
+    {
+      "id": "junction_25",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 1374,
+      "y": 2280
+    },
+    {
+      "id": "portal_teaching_building_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2412,
+      "y": 1020
+    },
+    {
+      "id": "junction_05",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2412,
+      "y": 1128
+    },
+    {
+      "id": "portal_library_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3900,
+      "y": 1012
+    },
+    {
+      "id": "junction_08",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3900,
+      "y": 1128
+    },
+    {
+      "id": "portal_dining_hall_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2216,
+      "y": 3107
+    },
+    {
+      "id": "junction_33",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2216,
+      "y": 3228
+    },
+    {
+      "id": "portal_cafe_outside",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3974,
+      "y": 3104
+    },
+    {
+      "id": "junction_36",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 3974,
+      "y": 3228
+    },
+    {
+      "id": "arrival_fountain",
+      "space": "town_outdoor",
+      "locale": "outdoor_fountain_01",
+      "x": 2760,
+      "y": 2113
+    },
+    {
+      "id": "arrival_plaza",
+      "space": "town_outdoor",
+      "locale": "outdoor_plaza_01",
+      "x": 2480,
+      "y": 1992
+    },
+    {
+      "id": "arrival_lake",
+      "space": "town_outdoor",
+      "locale": "outdoor_mirror_lake",
+      "x": 1032,
+      "y": 3414
+    },
+    {
+      "id": "arrival_avenue",
+      "space": "town_outdoor",
+      "locale": "outdoor_road_01",
+      "x": 2760,
+      "y": 3540
+    },
+    {
+      "id": "arrival_aisle_home_01",
+      "space": "home_01",
+      "locale": "home_01",
+      "x": 738.472,
+      "y": 818.4745
+    },
+    {
+      "id": "arrival_aisle_home_02",
+      "space": "home_02",
+      "locale": "home_02",
+      "x": 1373.548,
+      "y": 818.222
+    },
+    {
+      "id": "arrival_aisle_home_03",
+      "space": "home_03",
+      "locale": "home_03",
+      "x": 738.548,
+      "y": 1394.222
+    },
+    {
+      "id": "arrival_aisle_home_04",
+      "space": "home_04",
+      "locale": "home_04",
+      "x": 1373.548,
+      "y": 1394.222
+    },
+    {
+      "id": "arrival_aisle_home_05",
+      "space": "home_05",
+      "locale": "home_05",
+      "x": 738.472,
+      "y": 1970.4745
+    },
+    {
+      "id": "arrival_aisle_home_06",
+      "space": "home_06",
+      "locale": "home_06",
+      "x": 1373.548,
+      "y": 1970.222
+    },
+    {
+      "id": "arrival_aisle_indoor_teaching_building",
+      "space": "indoor_teaching_building",
+      "locale": "indoor_teaching_building",
+      "x": 2411.9570000000003,
+      "y": 878.7013
+    },
+    {
+      "id": "arrival_aisle_indoor_library",
+      "space": "indoor_library",
+      "locale": "indoor_library",
+      "x": 3899.9904,
+      "y": 872.2854
+    },
+    {
+      "id": "arrival_aisle_indoor_dining_hall",
+      "space": "indoor_dining_hall",
+      "locale": "indoor_dining_hall",
+      "x": 2216.2392,
+      "y": 2969.2875999999997
+    },
+    {
+      "id": "arrival_aisle_indoor_flower_cafe",
+      "space": "indoor_flower_cafe",
+      "locale": "indoor_flower_cafe",
+      "x": 3974.0144,
+      "y": 2970.1495
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge_junction_01__junction_02",
+      "from": "junction_01",
+      "to": "junction_02",
+      "minutes": 2.625,
+      "polyline": [
+        [360, 1128],
+        [738, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_02__junction_03",
+      "from": "junction_02",
+      "to": "junction_03",
+      "minutes": 4.4167,
+      "polyline": [
+        [738, 1128],
+        [1374, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_03__junction_04",
+      "from": "junction_03",
+      "to": "junction_04",
+      "minutes": 3.2083,
+      "polyline": [
+        [1374, 1128],
+        [1836, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_04__junction_05",
+      "from": "junction_04",
+      "to": "junction_05",
+      "minutes": 4,
+      "polyline": [
+        [1836, 1128],
+        [2412, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_05__junction_06",
+      "from": "junction_05",
+      "to": "junction_06",
+      "minutes": 2.4167,
+      "polyline": [
+        [2412, 1128],
+        [2760, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_06__junction_07",
+      "from": "junction_06",
+      "to": "junction_07",
+      "minutes": 4.6667,
+      "polyline": [
+        [2760, 1128],
+        [3432, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_07__junction_08",
+      "from": "junction_07",
+      "to": "junction_08",
+      "minutes": 3.25,
+      "polyline": [
+        [3432, 1128],
+        [3900, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_08__junction_09",
+      "from": "junction_08",
+      "to": "junction_09",
+      "minutes": 3.25,
+      "polyline": [
+        [3900, 1128],
+        [4368, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_09__junction_10",
+      "from": "junction_09",
+      "to": "junction_10",
+      "minutes": 0.9167,
+      "polyline": [
+        [4368, 1128],
+        [4500, 1128]
+      ]
+    },
+    {
+      "id": "edge_junction_01__junction_12",
+      "from": "junction_01",
+      "to": "junction_12",
+      "minutes": 4,
+      "polyline": [
+        [360, 1128],
+        [360, 1704]
+      ]
+    },
+    {
+      "id": "edge_junction_12__junction_23",
+      "from": "junction_12",
+      "to": "junction_23",
+      "minutes": 4,
+      "polyline": [
+        [360, 1704],
+        [360, 2280]
+      ]
+    },
+    {
+      "id": "edge_junction_23__junction_28",
+      "from": "junction_23",
+      "to": "junction_28",
+      "minutes": 3.0876,
+      "polyline": [
+        [360, 2280],
+        [476, 2510],
+        [600, 2650]
+      ]
+    },
+    {
+      "id": "edge_junction_12__junction_13",
+      "from": "junction_12",
+      "to": "junction_13",
+      "minutes": 2.6319,
+      "polyline": [
+        [360, 1704],
+        [739, 1704]
+      ]
+    },
+    {
+      "id": "edge_junction_13__junction_14",
+      "from": "junction_13",
+      "to": "junction_14",
+      "minutes": 4.4097,
+      "polyline": [
+        [739, 1704],
+        [1374, 1704]
+      ]
+    },
+    {
+      "id": "edge_junction_14__junction_15",
+      "from": "junction_14",
+      "to": "junction_15",
+      "minutes": 3.2083,
+      "polyline": [
+        [1374, 1704],
+        [1836, 1704]
+      ]
+    },
+    {
+      "id": "edge_junction_23__junction_24",
+      "from": "junction_23",
+      "to": "junction_24",
+      "minutes": 2.625,
+      "polyline": [
+        [360, 2280],
+        [738, 2280]
+      ]
+    },
+    {
+      "id": "edge_junction_24__junction_25",
+      "from": "junction_24",
+      "to": "junction_25",
+      "minutes": 4.4167,
+      "polyline": [
+        [738, 2280],
+        [1374, 2280]
+      ]
+    },
+    {
+      "id": "edge_junction_25__junction_26",
+      "from": "junction_25",
+      "to": "junction_26",
+      "minutes": 3.2083,
+      "polyline": [
+        [1374, 2280],
+        [1836, 2280]
+      ]
+    },
+    {
+      "id": "edge_junction_04__junction_15",
+      "from": "junction_04",
+      "to": "junction_15",
+      "minutes": 4,
+      "polyline": [
+        [1836, 1128],
+        [1836, 1704]
+      ]
+    },
+    {
+      "id": "edge_junction_15__junction_17",
+      "from": "junction_15",
+      "to": "junction_17",
+      "minutes": 2,
+      "polyline": [
+        [1836, 1704],
+        [1836, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_17__junction_26",
+      "from": "junction_17",
+      "to": "junction_26",
+      "minutes": 2,
+      "polyline": [
+        [1836, 1992],
+        [1836, 2280]
+      ]
+    },
+    {
+      "id": "edge_junction_26__junction_31",
+      "from": "junction_26",
+      "to": "junction_31",
+      "minutes": 5.6752,
+      "polyline": [
+        [1836, 2280],
+        [1836, 2520],
+        [1740, 2690],
+        [1740, 3072]
+      ]
+    },
+    {
+      "id": "edge_junction_31__junction_32",
+      "from": "junction_31",
+      "to": "junction_32",
+      "minutes": 1.0833,
+      "polyline": [
+        [1740, 3072],
+        [1740, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_17__arrival_plaza",
+      "from": "junction_17",
+      "to": "arrival_plaza",
+      "minutes": 4.4722,
+      "polyline": [
+        [1836, 1992],
+        [2480, 1992]
+      ]
+    },
+    {
+      "id": "edge_arrival_plaza__junction_18",
+      "from": "arrival_plaza",
+      "to": "junction_18",
+      "minutes": 0.75,
+      "polyline": [
+        [2480, 1992],
+        [2588, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_19__junction_20",
+      "from": "junction_19",
+      "to": "junction_20",
+      "minutes": 3.4722,
+      "polyline": [
+        [2932, 1992],
+        [3432, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_20__junction_21",
+      "from": "junction_20",
+      "to": "junction_21",
+      "minutes": 2.1667,
+      "polyline": [
+        [3432, 1992],
+        [3744, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_06__junction_16",
+      "from": "junction_06",
+      "to": "junction_16",
+      "minutes": 4.8056,
+      "polyline": [
+        [2760, 1128],
+        [2760, 1820]
+      ]
+    },
+    {
+      "id": "edge_junction_22__junction_34",
+      "from": "junction_22",
+      "to": "junction_34",
+      "minutes": 7.3889,
+      "polyline": [
+        [2760, 2164],
+        [2760, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_34__arrival_avenue",
+      "from": "junction_34",
+      "to": "arrival_avenue",
+      "minutes": 2.1667,
+      "polyline": [
+        [2760, 3228],
+        [2760, 3540]
+      ]
+    },
+    {
+      "id": "edge_arrival_avenue__junction_38",
+      "from": "arrival_avenue",
+      "to": "junction_38",
+      "minutes": 0.4167,
+      "polyline": [
+        [2760, 3540],
+        [2760, 3600]
+      ]
+    },
+    {
+      "id": "edge_junction_19__junction_22",
+      "from": "junction_19",
+      "to": "junction_22",
+      "minutes": 1.8764,
+      "polyline": [
+        [2932, 1992],
+        [2931, 2014],
+        [2926, 2037],
+        [2919, 2058],
+        [2909, 2078],
+        [2896, 2097],
+        [2882, 2114],
+        [2865, 2128],
+        [2846, 2141],
+        [2826, 2151],
+        [2805, 2158],
+        [2782, 2163],
+        [2760, 2164]
+      ]
+    },
+    {
+      "id": "edge_junction_22__junction_18",
+      "from": "junction_22",
+      "to": "junction_18",
+      "minutes": 1.8764,
+      "polyline": [
+        [2760, 2164],
+        [2738, 2163],
+        [2715, 2158],
+        [2694, 2151],
+        [2674, 2141],
+        [2655, 2128],
+        [2638, 2114],
+        [2624, 2097],
+        [2611, 2078],
+        [2601, 2058],
+        [2594, 2037],
+        [2589, 2014],
+        [2588, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_18__junction_16",
+      "from": "junction_18",
+      "to": "junction_16",
+      "minutes": 1.8764,
+      "polyline": [
+        [2588, 1992],
+        [2589, 1970],
+        [2594, 1947],
+        [2601, 1926],
+        [2611, 1906],
+        [2624, 1887],
+        [2638, 1870],
+        [2655, 1856],
+        [2674, 1843],
+        [2694, 1833],
+        [2715, 1826],
+        [2738, 1821],
+        [2760, 1820]
+      ]
+    },
+    {
+      "id": "edge_junction_16__junction_19",
+      "from": "junction_16",
+      "to": "junction_19",
+      "minutes": 1.8764,
+      "polyline": [
+        [2760, 1820],
+        [2782, 1821],
+        [2805, 1826],
+        [2826, 1833],
+        [2846, 1843],
+        [2865, 1856],
+        [2882, 1870],
+        [2896, 1887],
+        [2909, 1906],
+        [2919, 1926],
+        [2926, 1947],
+        [2931, 1970],
+        [2932, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_07__junction_20",
+      "from": "junction_07",
+      "to": "junction_20",
+      "minutes": 6,
+      "polyline": [
+        [3432, 1128],
+        [3432, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_20__junction_35",
+      "from": "junction_20",
+      "to": "junction_35",
+      "minutes": 8.5833,
+      "polyline": [
+        [3432, 1992],
+        [3432, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_32__junction_33",
+      "from": "junction_32",
+      "to": "junction_33",
+      "minutes": 3.3056,
+      "polyline": [
+        [1740, 3228],
+        [2216, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_33__junction_34",
+      "from": "junction_33",
+      "to": "junction_34",
+      "minutes": 3.7778,
+      "polyline": [
+        [2216, 3228],
+        [2760, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_34__junction_35",
+      "from": "junction_34",
+      "to": "junction_35",
+      "minutes": 4.6667,
+      "polyline": [
+        [2760, 3228],
+        [3432, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_35__junction_36",
+      "from": "junction_35",
+      "to": "junction_36",
+      "minutes": 3.7639,
+      "polyline": [
+        [3432, 3228],
+        [3974, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_36__junction_37",
+      "from": "junction_36",
+      "to": "junction_37",
+      "minutes": 3.7361,
+      "polyline": [
+        [3974, 3228],
+        [4512, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_21__junction_11",
+      "from": "junction_21",
+      "to": "junction_11",
+      "minutes": 5.463,
+      "polyline": [
+        [3744, 1992],
+        [3746, 1964],
+        [3752, 1936],
+        [3761, 1908],
+        [3775, 1881],
+        [3791, 1854],
+        [3812, 1829],
+        [3836, 1804],
+        [3863, 1780],
+        [3894, 1758],
+        [3927, 1737],
+        [3963, 1718],
+        [4001, 1701],
+        [4042, 1685],
+        [4085, 1671],
+        [4129, 1659],
+        [4175, 1650],
+        [4222, 1642],
+        [4270, 1636],
+        [4319, 1633],
+        [4368, 1632]
+      ]
+    },
+    {
+      "id": "edge_junction_11__junction_27",
+      "from": "junction_11",
+      "to": "junction_27",
+      "minutes": 10.926,
+      "polyline": [
+        [4368, 1632],
+        [4417, 1633],
+        [4466, 1636],
+        [4514, 1642],
+        [4561, 1650],
+        [4607, 1659],
+        [4651, 1671],
+        [4694, 1685],
+        [4735, 1701],
+        [4773, 1718],
+        [4809, 1737],
+        [4842, 1758],
+        [4873, 1780],
+        [4900, 1804],
+        [4924, 1829],
+        [4945, 1854],
+        [4961, 1881],
+        [4975, 1908],
+        [4984, 1936],
+        [4990, 1964],
+        [4992, 1992],
+        [4990, 2020],
+        [4984, 2048],
+        [4975, 2076],
+        [4961, 2103],
+        [4945, 2130],
+        [4924, 2155],
+        [4900, 2180],
+        [4873, 2204],
+        [4842, 2226],
+        [4809, 2247],
+        [4773, 2266],
+        [4735, 2283],
+        [4694, 2299],
+        [4651, 2313],
+        [4607, 2325],
+        [4561, 2334],
+        [4514, 2342],
+        [4466, 2348],
+        [4417, 2351],
+        [4368, 2352]
+      ]
+    },
+    {
+      "id": "edge_junction_27__junction_21",
+      "from": "junction_27",
+      "to": "junction_21",
+      "minutes": 5.463,
+      "polyline": [
+        [4368, 2352],
+        [4319, 2351],
+        [4270, 2348],
+        [4222, 2342],
+        [4175, 2334],
+        [4129, 2325],
+        [4085, 2313],
+        [4042, 2299],
+        [4001, 2283],
+        [3963, 2266],
+        [3927, 2247],
+        [3894, 2226],
+        [3863, 2204],
+        [3836, 2180],
+        [3812, 2155],
+        [3791, 2130],
+        [3775, 2103],
+        [3761, 2076],
+        [3752, 2048],
+        [3746, 2020],
+        [3744, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_21__arrival_sports",
+      "from": "junction_21",
+      "to": "arrival_sports",
+      "minutes": 1.4167,
+      "polyline": [
+        [3744, 1992],
+        [3948, 1992]
+      ]
+    },
+    {
+      "id": "edge_junction_09__junction_11",
+      "from": "junction_09",
+      "to": "junction_11",
+      "minutes": 3.5,
+      "polyline": [
+        [4368, 1128],
+        [4368, 1632]
+      ]
+    },
+    {
+      "id": "edge_junction_27__junction_37",
+      "from": "junction_27",
+      "to": "junction_37",
+      "minutes": 6.6185,
+      "polyline": [
+        [4368, 2352],
+        [4368, 2508],
+        [4512, 2604],
+        [4512, 3228]
+      ]
+    },
+    {
+      "id": "edge_junction_30__arrival_lake",
+      "from": "junction_30",
+      "to": "arrival_lake",
+      "minutes": 5.1843,
+      "polyline": [
+        [1624, 3072],
+        [1621, 3106],
+        [1613, 3139],
+        [1599, 3171],
+        [1579, 3203],
+        [1554, 3233],
+        [1524, 3262],
+        [1490, 3289],
+        [1451, 3314],
+        [1408, 3336],
+        [1361, 3356],
+        [1311, 3374],
+        [1259, 3388],
+        [1204, 3399],
+        [1147, 3407],
+        [1090, 3412],
+        [1032, 3414]
+      ]
+    },
+    {
+      "id": "edge_arrival_lake__junction_29",
+      "from": "arrival_lake",
+      "to": "junction_29",
+      "minutes": 7.3459,
+      "polyline": [
+        [1032, 3414],
+        [974, 3412],
+        [917, 3407],
+        [860, 3399],
+        [805, 3388],
+        [753, 3374],
+        [703, 3356],
+        [656, 3336],
+        [613, 3314],
+        [574, 3289],
+        [540, 3262],
+        [510, 3233],
+        [485, 3203],
+        [465, 3171],
+        [451, 3139],
+        [443, 3106],
+        [440, 3072],
+        [443, 3038],
+        [451, 3005],
+        [465, 2973],
+        [485, 2941],
+        [510, 2911],
+        [540, 2882],
+        [574, 2855],
+        [613, 2830]
+      ]
+    },
+    {
+      "id": "edge_junction_29__junction_30",
+      "from": "junction_29",
+      "to": "junction_30",
+      "minutes": 8.2071,
+      "polyline": [
+        [613, 2830],
+        [656, 2808],
+        [703, 2788],
+        [753, 2770],
+        [805, 2756],
+        [860, 2745],
+        [917, 2737],
+        [974, 2732],
+        [1032, 2730],
+        [1090, 2732],
+        [1147, 2737],
+        [1204, 2745],
+        [1259, 2756],
+        [1311, 2770],
+        [1361, 2788],
+        [1408, 2808],
+        [1451, 2830],
+        [1490, 2855],
+        [1524, 2882],
+        [1554, 2911],
+        [1579, 2941],
+        [1599, 2973],
+        [1613, 3005],
+        [1621, 3038],
+        [1624, 3072]
+      ]
+    },
+    {
+      "id": "edge_junction_30__junction_31",
+      "from": "junction_30",
+      "to": "junction_31",
+      "minutes": 0.8056,
+      "polyline": [
+        [1624, 3072],
+        [1740, 3072]
+      ]
+    },
+    {
+      "id": "edge_junction_28__junction_29",
+      "from": "junction_28",
+      "to": "junction_29",
+      "minutes": 1.2533,
+      "polyline": [
+        [600, 2650],
+        [613, 2830]
+      ]
+    },
+    {
+      "id": "edge_portal_home_01_outside__junction_02",
+      "from": "portal_home_01_outside",
+      "to": "junction_02",
+      "minutes": 1.2708,
+      "polyline": [
+        [738, 945],
+        [738, 1128]
+      ]
+    },
+    {
+      "id": "edge_portal_home_02_outside__junction_03",
+      "from": "portal_home_02_outside",
+      "to": "junction_03",
+      "minutes": 1.2639,
+      "polyline": [
+        [1374, 946],
+        [1374, 1128]
+      ]
+    },
+    {
+      "id": "edge_portal_home_03_outside__junction_13",
+      "from": "portal_home_03_outside",
+      "to": "junction_13",
+      "minutes": 1.2639,
+      "polyline": [
+        [739, 1522],
+        [739, 1704]
+      ]
+    },
+    {
+      "id": "edge_portal_home_04_outside__junction_14",
+      "from": "portal_home_04_outside",
+      "to": "junction_14",
+      "minutes": 1.2639,
+      "polyline": [
+        [1374, 1522],
+        [1374, 1704]
+      ]
+    },
+    {
+      "id": "edge_portal_home_05_outside__junction_24",
+      "from": "portal_home_05_outside",
+      "to": "junction_24",
+      "minutes": 1.2708,
+      "polyline": [
+        [738, 2097],
+        [738, 2280]
+      ]
+    },
+    {
+      "id": "edge_portal_home_06_outside__junction_25",
+      "from": "portal_home_06_outside",
+      "to": "junction_25",
+      "minutes": 1.2639,
+      "polyline": [
+        [1374, 2098],
+        [1374, 2280]
+      ]
+    },
+    {
+      "id": "edge_portal_teaching_building_outside__junction_05",
+      "from": "portal_teaching_building_outside",
+      "to": "junction_05",
+      "minutes": 0.75,
+      "polyline": [
+        [2412, 1020],
+        [2412, 1128]
+      ]
+    },
+    {
+      "id": "edge_portal_library_outside__junction_08",
+      "from": "portal_library_outside",
+      "to": "junction_08",
+      "minutes": 0.8056,
+      "polyline": [
+        [3900, 1012],
+        [3900, 1128]
+      ]
+    },
+    {
+      "id": "edge_portal_dining_hall_outside__junction_33",
+      "from": "portal_dining_hall_outside",
+      "to": "junction_33",
+      "minutes": 0.8403,
+      "polyline": [
+        [2216, 3107],
+        [2216, 3228]
+      ]
+    },
+    {
+      "id": "edge_portal_cafe_outside__junction_36",
+      "from": "portal_cafe_outside",
+      "to": "junction_36",
+      "minutes": 0.8611,
+      "polyline": [
+        [3974, 3104],
+        [3974, 3228]
+      ]
+    },
+    {
+      "id": "edge_arrival_fountain__junction_22",
+      "from": "arrival_fountain",
+      "to": "junction_22",
+      "minutes": 0.3542,
+      "polyline": [
+        [2760, 2113],
+        [2760, 2164]
+      ]
+    },
+    {
+      "id": "connection_home_01",
+      "from": "portal_home_01_outside",
+      "to": "portal_home_01_inside",
+      "minutes": 1,
+      "polyline": [
+        [738, 945],
+        [738.472, 914.4879999999999]
+      ]
+    },
+    {
+      "id": "connection_home_02",
+      "from": "portal_home_02_outside",
+      "to": "portal_home_02_inside",
+      "minutes": 1,
+      "polyline": [
+        [1374, 946],
+        [1373.548, 914.096]
+      ]
+    },
+    {
+      "id": "connection_home_03",
+      "from": "portal_home_03_outside",
+      "to": "portal_home_03_inside",
+      "minutes": 1,
+      "polyline": [
+        [739, 1522],
+        [738.548, 1490.096]
+      ]
+    },
+    {
+      "id": "connection_home_04",
+      "from": "portal_home_04_outside",
+      "to": "portal_home_04_inside",
+      "minutes": 1,
+      "polyline": [
+        [1374, 1522],
+        [1373.548, 1490.096]
+      ]
+    },
+    {
+      "id": "connection_home_05",
+      "from": "portal_home_05_outside",
+      "to": "portal_home_05_inside",
+      "minutes": 1,
+      "polyline": [
+        [738, 2097],
+        [738.472, 2066.4880000000003]
+      ]
+    },
+    {
+      "id": "connection_home_06",
+      "from": "portal_home_06_outside",
+      "to": "portal_home_06_inside",
+      "minutes": 1,
+      "polyline": [
+        [1374, 2098],
+        [1373.548, 2066.096]
+      ]
+    },
+    {
+      "id": "connection_indoor_teaching_building",
+      "from": "portal_teaching_building_outside",
+      "to": "portal_teaching_building_inside",
+      "minutes": 1,
+      "polyline": [
+        [2412, 1020],
+        [2411.9570000000003, 974.9056]
+      ]
+    },
+    {
+      "id": "connection_library",
+      "from": "portal_library_outside",
+      "to": "portal_library_inside",
+      "minutes": 1,
+      "polyline": [
+        [3900, 1012],
+        [3899.9904, 968.4784]
+      ]
+    },
+    {
+      "id": "connection_dining_hall",
+      "from": "portal_dining_hall_outside",
+      "to": "portal_dining_hall_inside",
+      "minutes": 1,
+      "polyline": [
+        [2216, 3107],
+        [2216.2392, 3065.056]
+      ]
+    },
+    {
+      "id": "connection_cafe",
+      "from": "portal_cafe_outside",
+      "to": "portal_cafe_inside",
+      "minutes": 1,
+      "polyline": [
+        [3974, 3104],
+        [3974.0144, 3066.0304]
+      ]
+    },
+    {
+      "id": "aisle_home_01",
+      "from": "portal_home_01_inside",
+      "to": "arrival_aisle_home_01",
+      "minutes": 0.6668,
+      "polyline": [
+        [738.472, 914.4879999999999],
+        [738.472, 818.4745]
+      ]
+    },
+    {
+      "id": "aisle_home_02",
+      "from": "portal_home_02_inside",
+      "to": "arrival_aisle_home_02",
+      "minutes": 0.6658,
+      "polyline": [
+        [1373.548, 914.096],
+        [1373.548, 818.222]
+      ]
+    },
+    {
+      "id": "aisle_home_03",
+      "from": "portal_home_03_inside",
+      "to": "arrival_aisle_home_03",
+      "minutes": 0.6658,
+      "polyline": [
+        [738.548, 1490.096],
+        [738.548, 1394.222]
+      ]
+    },
+    {
+      "id": "aisle_home_04",
+      "from": "portal_home_04_inside",
+      "to": "arrival_aisle_home_04",
+      "minutes": 0.6658,
+      "polyline": [
+        [1373.548, 1490.096],
+        [1373.548, 1394.222]
+      ]
+    },
+    {
+      "id": "aisle_home_05",
+      "from": "portal_home_05_inside",
+      "to": "arrival_aisle_home_05",
+      "minutes": 0.6668,
+      "polyline": [
+        [738.472, 2066.4880000000003],
+        [738.472, 1970.4745]
+      ]
+    },
+    {
+      "id": "aisle_home_06",
+      "from": "portal_home_06_inside",
+      "to": "arrival_aisle_home_06",
+      "minutes": 0.6658,
+      "polyline": [
+        [1373.548, 2066.096],
+        [1373.548, 1970.222]
+      ]
+    },
+    {
+      "id": "aisle_indoor_teaching_building",
+      "from": "portal_teaching_building_inside",
+      "to": "arrival_aisle_indoor_teaching_building",
+      "minutes": 0.6681,
+      "polyline": [
+        [2411.9570000000003, 974.9056],
+        [2411.9570000000003, 878.7013]
+      ]
+    },
+    {
+      "id": "aisle_indoor_library",
+      "from": "portal_library_inside",
+      "to": "arrival_aisle_indoor_library",
+      "minutes": 0.668,
+      "polyline": [
+        [3899.9904, 968.4784],
+        [3899.9904, 872.2854]
+      ]
+    },
+    {
+      "id": "aisle_indoor_dining_hall",
+      "from": "portal_dining_hall_inside",
+      "to": "arrival_aisle_indoor_dining_hall",
+      "minutes": 0.6651,
+      "polyline": [
+        [2216.2392, 3065.056],
+        [2216.2392, 2969.2875999999997]
+      ]
+    },
+    {
+      "id": "aisle_indoor_flower_cafe",
+      "from": "portal_cafe_inside",
+      "to": "arrival_aisle_indoor_flower_cafe",
+      "minutes": 0.6658,
+      "polyline": [
+        [3974.0144, 3066.0304],
+        [3974.0144, 2970.1495]
+      ]
+    }
+  ],
+  "minutes": {
+    "outdoor_fountain_01": {
+      "outdoor_fountain_01": 0,
+      "outdoor_plaza_01": 2.9806,
+      "outdoor_sports_field": 9.2862,
+      "outdoor_mirror_lake": 21.1179,
+      "home_01": 24.0154,
+      "home_02": 19.5908,
+      "home_03": 20.0005,
+      "home_04": 15.5908,
+      "home_05": 20.0154,
+      "home_06": 15.5908,
+      "indoor_teaching_building": 13.7474,
+      "indoor_library": 17.4264,
+      "indoor_dining_hall": 14.0263,
+      "indoor_flower_cafe": 18.7006,
+      "outdoor_road_01": 9.9098
+    },
+    "outdoor_plaza_01": {
+      "outdoor_fountain_01": 2.9806,
+      "outdoor_plaza_01": 0,
+      "outdoor_sports_field": 11.5584,
+      "outdoor_mirror_lake": 18.1373,
+      "home_01": 21.0348,
+      "home_02": 16.6102,
+      "home_03": 17.0199,
+      "home_04": 12.6102,
+      "home_05": 17.0348,
+      "home_06": 12.6102,
+      "indoor_teaching_building": 12.2668,
+      "indoor_library": 17.8223,
+      "indoor_dining_hall": 16.2985,
+      "indoor_flower_cafe": 20.9728,
+      "outdoor_road_01": 12.182
+    },
+    "outdoor_sports_field": {
+      "outdoor_fountain_01": 9.2862,
+      "outdoor_plaza_01": 11.5584,
+      "outdoor_sports_field": 0,
+      "outdoor_mirror_lake": 29.6957,
+      "home_01": 30.7169,
+      "home_02": 26.2923,
+      "home_03": 28.5783,
+      "home_04": 24.1686,
+      "home_05": 28.5932,
+      "home_06": 24.1686,
+      "indoor_teaching_building": 18.5724,
+      "indoor_library": 15.307,
+      "indoor_dining_hall": 22.6041,
+      "indoor_flower_cafe": 18.4575,
+      "outdoor_road_01": 18.4876
+    },
+    "outdoor_mirror_lake": {
+      "outdoor_fountain_01": 21.1179,
+      "outdoor_plaza_01": 18.1373,
+      "outdoor_sports_field": 29.6957,
+      "outdoor_mirror_lake": 0,
+      "home_01": 25.2494,
+      "home_02": 25.8031,
+      "home_03": 21.2484,
+      "home_04": 21.8031,
+      "home_05": 17.2494,
+      "home_06": 17.8031,
+      "indoor_teaching_building": 26.0832,
+      "indoor_library": 35.9596,
+      "indoor_dining_hall": 12.8842,
+      "indoor_flower_cafe": 25.1141,
+      "outdoor_road_01": 16.3233
+    },
+    "home_01": {
+      "outdoor_fountain_01": 24.0154,
+      "outdoor_plaza_01": 21.0348,
+      "outdoor_sports_field": 30.7169,
+      "outdoor_mirror_lake": 25.2494,
+      "home_01": 0,
+      "home_02": 10.284,
+      "home_03": 15.1242,
+      "home_04": 19.5339,
+      "home_05": 19.1252,
+      "home_06": 23.534,
+      "indoor_teaching_building": 16.9807,
+      "indoor_library": 27.3696,
+      "indoor_dining_hall": 31.1321,
+      "indoor_flower_cafe": 42.0076,
+      "outdoor_road_01": 33.2168
+    },
+    "home_02": {
+      "outdoor_fountain_01": 19.5908,
+      "outdoor_plaza_01": 16.6102,
+      "outdoor_sports_field": 26.2923,
+      "outdoor_mirror_lake": 25.8031,
+      "home_01": 10.284,
+      "home_02": 0,
+      "home_03": 19.533,
+      "home_04": 16.276,
+      "home_05": 23.534,
+      "home_06": 20.276,
+      "indoor_teaching_building": 12.5561,
+      "indoor_library": 22.945,
+      "indoor_dining_hall": 26.7075,
+      "indoor_flower_cafe": 37.583,
+      "outdoor_road_01": 28.7922
+    },
+    "home_03": {
+      "outdoor_fountain_01": 20.0005,
+      "outdoor_plaza_01": 17.0199,
+      "outdoor_sports_field": 28.5783,
+      "outdoor_mirror_lake": 21.2484,
+      "home_01": 15.1242,
+      "home_02": 19.533,
+      "home_03": 0,
+      "home_04": 10.2691,
+      "home_05": 15.1242,
+      "home_06": 19.533,
+      "indoor_teaching_building": 20.9658,
+      "indoor_library": 31.3547,
+      "indoor_dining_hall": 27.1172,
+      "indoor_flower_cafe": 37.9927,
+      "outdoor_road_01": 29.2019
+    },
+    "home_04": {
+      "outdoor_fountain_01": 15.5908,
+      "outdoor_plaza_01": 12.6102,
+      "outdoor_sports_field": 24.1686,
+      "outdoor_mirror_lake": 21.8031,
+      "home_01": 19.5339,
+      "home_02": 16.276,
+      "home_03": 10.2691,
+      "home_04": 0,
+      "home_05": 19.5339,
+      "home_06": 16.276,
+      "indoor_teaching_building": 16.5561,
+      "indoor_library": 26.945,
+      "indoor_dining_hall": 22.7075,
+      "indoor_flower_cafe": 33.583,
+      "outdoor_road_01": 24.7922
+    },
+    "home_05": {
+      "outdoor_fountain_01": 20.0154,
+      "outdoor_plaza_01": 17.0348,
+      "outdoor_sports_field": 28.5932,
+      "outdoor_mirror_lake": 17.2494,
+      "home_01": 19.1252,
+      "home_02": 23.534,
+      "home_03": 15.1242,
+      "home_04": 19.5339,
+      "home_05": 0,
+      "home_06": 10.284,
+      "indoor_teaching_building": 24.9807,
+      "indoor_library": 34.8571,
+      "indoor_dining_hall": 23.1321,
+      "indoor_flower_cafe": 35.362,
+      "outdoor_road_01": 26.5712
+    },
+    "home_06": {
+      "outdoor_fountain_01": 15.5908,
+      "outdoor_plaza_01": 12.6102,
+      "outdoor_sports_field": 24.1686,
+      "outdoor_mirror_lake": 17.8031,
+      "home_01": 23.534,
+      "home_02": 20.276,
+      "home_03": 19.533,
+      "home_04": 16.276,
+      "home_05": 10.284,
+      "home_06": 0,
+      "indoor_teaching_building": 20.5561,
+      "indoor_library": 30.4325,
+      "indoor_dining_hall": 18.7075,
+      "indoor_flower_cafe": 30.9374,
+      "outdoor_road_01": 22.1466
+    },
+    "indoor_teaching_building": {
+      "outdoor_fountain_01": 13.7474,
+      "outdoor_plaza_01": 12.2668,
+      "outdoor_sports_field": 18.5724,
+      "outdoor_mirror_lake": 26.0832,
+      "home_01": 16.9807,
+      "home_02": 12.5561,
+      "home_03": 20.9658,
+      "home_04": 16.5561,
+      "home_05": 24.9807,
+      "home_06": 20.5561,
+      "indoor_teaching_building": 0,
+      "indoor_library": 15.2251,
+      "indoor_dining_hall": 26.9876,
+      "indoor_flower_cafe": 29.8631,
+      "outdoor_road_01": 22.9488
+    },
+    "indoor_library": {
+      "outdoor_fountain_01": 17.4264,
+      "outdoor_plaza_01": 17.8223,
+      "outdoor_sports_field": 15.307,
+      "outdoor_mirror_lake": 35.9596,
+      "home_01": 27.3696,
+      "home_02": 22.945,
+      "home_03": 31.3547,
+      "home_04": 26.945,
+      "home_05": 34.8571,
+      "home_06": 30.4325,
+      "indoor_teaching_building": 15.2251,
+      "indoor_library": 0,
+      "indoor_dining_hall": 30.7443,
+      "indoor_flower_cafe": 26.5977,
+      "outdoor_road_01": 26.6278
+    },
+    "indoor_dining_hall": {
+      "outdoor_fountain_01": 14.0263,
+      "outdoor_plaza_01": 16.2985,
+      "outdoor_sports_field": 22.6041,
+      "outdoor_mirror_lake": 12.8842,
+      "home_01": 31.1321,
+      "home_02": 26.7075,
+      "home_03": 27.1172,
+      "home_04": 22.7075,
+      "home_05": 23.1321,
+      "home_06": 18.7075,
+      "indoor_teaching_building": 26.9876,
+      "indoor_library": 30.7443,
+      "indoor_dining_hall": 0,
+      "indoor_flower_cafe": 17.2407,
+      "outdoor_road_01": 8.4499
+    },
+    "indoor_flower_cafe": {
+      "outdoor_fountain_01": 18.7006,
+      "outdoor_plaza_01": 20.9728,
+      "outdoor_sports_field": 18.4575,
+      "outdoor_mirror_lake": 25.1141,
+      "home_01": 42.0076,
+      "home_02": 37.583,
+      "home_03": 37.9927,
+      "home_04": 33.583,
+      "home_05": 35.362,
+      "home_06": 30.9374,
+      "indoor_teaching_building": 29.8631,
+      "indoor_library": 26.5977,
+      "indoor_dining_hall": 17.2407,
+      "indoor_flower_cafe": 0,
+      "outdoor_road_01": 13.1242
+    },
+    "outdoor_road_01": {
+      "outdoor_fountain_01": 9.9098,
+      "outdoor_plaza_01": 12.182,
+      "outdoor_sports_field": 18.4876,
+      "outdoor_mirror_lake": 16.3233,
+      "home_01": 33.2168,
+      "home_02": 28.7922,
+      "home_03": 29.2019,
+      "home_04": 24.7922,
+      "home_05": 26.5712,
+      "home_06": 22.1466,
+      "indoor_teaching_building": 22.9488,
+      "indoor_library": 26.6278,
+      "indoor_dining_hall": 8.4499,
+      "indoor_flower_cafe": 13.1242,
+      "outdoor_road_01": 0
+    }
+  },
+  "slots_5min": {
+    "outdoor_fountain_01": {
+      "outdoor_fountain_01": 0,
+      "outdoor_plaza_01": 1,
+      "outdoor_sports_field": 2,
+      "outdoor_mirror_lake": 5,
+      "home_01": 5,
+      "home_02": 4,
+      "home_03": 5,
+      "home_04": 4,
+      "home_05": 5,
+      "home_06": 4,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 2
+    },
+    "outdoor_plaza_01": {
+      "outdoor_fountain_01": 1,
+      "outdoor_plaza_01": 0,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 4,
+      "home_01": 5,
+      "home_02": 4,
+      "home_03": 4,
+      "home_04": 3,
+      "home_05": 4,
+      "home_06": 3,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 4,
+      "indoor_flower_cafe": 5,
+      "outdoor_road_01": 3
+    },
+    "outdoor_sports_field": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 0,
+      "outdoor_mirror_lake": 6,
+      "home_01": 7,
+      "home_02": 6,
+      "home_03": 6,
+      "home_04": 5,
+      "home_05": 6,
+      "home_06": 5,
+      "indoor_teaching_building": 4,
+      "indoor_library": 4,
+      "indoor_dining_hall": 5,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 4
+    },
+    "outdoor_mirror_lake": {
+      "outdoor_fountain_01": 5,
+      "outdoor_plaza_01": 4,
+      "outdoor_sports_field": 6,
+      "outdoor_mirror_lake": 0,
+      "home_01": 6,
+      "home_02": 6,
+      "home_03": 5,
+      "home_04": 5,
+      "home_05": 4,
+      "home_06": 4,
+      "indoor_teaching_building": 6,
+      "indoor_library": 8,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 6,
+      "outdoor_road_01": 4
+    },
+    "home_01": {
+      "outdoor_fountain_01": 5,
+      "outdoor_plaza_01": 5,
+      "outdoor_sports_field": 7,
+      "outdoor_mirror_lake": 6,
+      "home_01": 0,
+      "home_02": 3,
+      "home_03": 4,
+      "home_04": 4,
+      "home_05": 4,
+      "home_06": 5,
+      "indoor_teaching_building": 4,
+      "indoor_library": 6,
+      "indoor_dining_hall": 7,
+      "indoor_flower_cafe": 9,
+      "outdoor_road_01": 7
+    },
+    "home_02": {
+      "outdoor_fountain_01": 4,
+      "outdoor_plaza_01": 4,
+      "outdoor_sports_field": 6,
+      "outdoor_mirror_lake": 6,
+      "home_01": 3,
+      "home_02": 0,
+      "home_03": 4,
+      "home_04": 4,
+      "home_05": 5,
+      "home_06": 5,
+      "indoor_teaching_building": 3,
+      "indoor_library": 5,
+      "indoor_dining_hall": 6,
+      "indoor_flower_cafe": 8,
+      "outdoor_road_01": 6
+    },
+    "home_03": {
+      "outdoor_fountain_01": 5,
+      "outdoor_plaza_01": 4,
+      "outdoor_sports_field": 6,
+      "outdoor_mirror_lake": 5,
+      "home_01": 4,
+      "home_02": 4,
+      "home_03": 0,
+      "home_04": 3,
+      "home_05": 4,
+      "home_06": 4,
+      "indoor_teaching_building": 5,
+      "indoor_library": 7,
+      "indoor_dining_hall": 6,
+      "indoor_flower_cafe": 8,
+      "outdoor_road_01": 6
+    },
+    "home_04": {
+      "outdoor_fountain_01": 4,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 5,
+      "outdoor_mirror_lake": 5,
+      "home_01": 4,
+      "home_02": 4,
+      "home_03": 3,
+      "home_04": 0,
+      "home_05": 4,
+      "home_06": 4,
+      "indoor_teaching_building": 4,
+      "indoor_library": 6,
+      "indoor_dining_hall": 5,
+      "indoor_flower_cafe": 7,
+      "outdoor_road_01": 5
+    },
+    "home_05": {
+      "outdoor_fountain_01": 5,
+      "outdoor_plaza_01": 4,
+      "outdoor_sports_field": 6,
+      "outdoor_mirror_lake": 4,
+      "home_01": 4,
+      "home_02": 5,
+      "home_03": 4,
+      "home_04": 4,
+      "home_05": 0,
+      "home_06": 3,
+      "indoor_teaching_building": 5,
+      "indoor_library": 7,
+      "indoor_dining_hall": 5,
+      "indoor_flower_cafe": 8,
+      "outdoor_road_01": 6
+    },
+    "home_06": {
+      "outdoor_fountain_01": 4,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 5,
+      "outdoor_mirror_lake": 4,
+      "home_01": 5,
+      "home_02": 5,
+      "home_03": 4,
+      "home_04": 4,
+      "home_05": 3,
+      "home_06": 0,
+      "indoor_teaching_building": 5,
+      "indoor_library": 7,
+      "indoor_dining_hall": 4,
+      "indoor_flower_cafe": 7,
+      "outdoor_road_01": 5
+    },
+    "indoor_teaching_building": {
+      "outdoor_fountain_01": 3,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 4,
+      "outdoor_mirror_lake": 6,
+      "home_01": 4,
+      "home_02": 3,
+      "home_03": 5,
+      "home_04": 4,
+      "home_05": 5,
+      "home_06": 5,
+      "indoor_teaching_building": 0,
+      "indoor_library": 4,
+      "indoor_dining_hall": 6,
+      "indoor_flower_cafe": 6,
+      "outdoor_road_01": 5
+    },
+    "indoor_library": {
+      "outdoor_fountain_01": 4,
+      "outdoor_plaza_01": 4,
+      "outdoor_sports_field": 4,
+      "outdoor_mirror_lake": 8,
+      "home_01": 6,
+      "home_02": 5,
+      "home_03": 7,
+      "home_04": 6,
+      "home_05": 7,
+      "home_06": 7,
+      "indoor_teaching_building": 4,
+      "indoor_library": 0,
+      "indoor_dining_hall": 7,
+      "indoor_flower_cafe": 6,
+      "outdoor_road_01": 6
+    },
+    "indoor_dining_hall": {
+      "outdoor_fountain_01": 3,
+      "outdoor_plaza_01": 4,
+      "outdoor_sports_field": 5,
+      "outdoor_mirror_lake": 3,
+      "home_01": 7,
+      "home_02": 6,
+      "home_03": 6,
+      "home_04": 5,
+      "home_05": 5,
+      "home_06": 4,
+      "indoor_teaching_building": 6,
+      "indoor_library": 7,
+      "indoor_dining_hall": 0,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 2
+    },
+    "indoor_flower_cafe": {
+      "outdoor_fountain_01": 4,
+      "outdoor_plaza_01": 5,
+      "outdoor_sports_field": 4,
+      "outdoor_mirror_lake": 6,
+      "home_01": 9,
+      "home_02": 8,
+      "home_03": 8,
+      "home_04": 7,
+      "home_05": 8,
+      "home_06": 7,
+      "indoor_teaching_building": 6,
+      "indoor_library": 6,
+      "indoor_dining_hall": 4,
+      "indoor_flower_cafe": 0,
+      "outdoor_road_01": 3
+    },
+    "outdoor_road_01": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 4,
+      "outdoor_mirror_lake": 4,
+      "home_01": 7,
+      "home_02": 6,
+      "home_03": 6,
+      "home_04": 5,
+      "home_05": 6,
+      "home_06": 5,
+      "indoor_teaching_building": 5,
+      "indoor_library": 6,
+      "indoor_dining_hall": 2,
+      "indoor_flower_cafe": 3,
+      "outdoor_road_01": 0
+    }
+  },
+  "slots_10min": {
+    "outdoor_fountain_01": {
+      "outdoor_fountain_01": 0,
+      "outdoor_plaza_01": 1,
+      "outdoor_sports_field": 1,
+      "outdoor_mirror_lake": 3,
+      "home_01": 3,
+      "home_02": 2,
+      "home_03": 3,
+      "home_04": 2,
+      "home_05": 3,
+      "home_06": 2,
+      "indoor_teaching_building": 2,
+      "indoor_library": 2,
+      "indoor_dining_hall": 2,
+      "indoor_flower_cafe": 2,
+      "outdoor_road_01": 1
+    },
+    "outdoor_plaza_01": {
+      "outdoor_fountain_01": 1,
+      "outdoor_plaza_01": 0,
+      "outdoor_sports_field": 2,
+      "outdoor_mirror_lake": 2,
+      "home_01": 3,
+      "home_02": 2,
+      "home_03": 2,
+      "home_04": 2,
+      "home_05": 2,
+      "home_06": 2,
+      "indoor_teaching_building": 2,
+      "indoor_library": 2,
+      "indoor_dining_hall": 2,
+      "indoor_flower_cafe": 3,
+      "outdoor_road_01": 2
+    },
+    "outdoor_sports_field": {
+      "outdoor_fountain_01": 1,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 0,
+      "outdoor_mirror_lake": 3,
+      "home_01": 4,
+      "home_02": 3,
+      "home_03": 3,
+      "home_04": 3,
+      "home_05": 3,
+      "home_06": 3,
+      "indoor_teaching_building": 2,
+      "indoor_library": 2,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 2,
+      "outdoor_road_01": 2
+    },
+    "outdoor_mirror_lake": {
+      "outdoor_fountain_01": 3,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 0,
+      "home_01": 3,
+      "home_02": 3,
+      "home_03": 3,
+      "home_04": 3,
+      "home_05": 2,
+      "home_06": 2,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 2,
+      "indoor_flower_cafe": 3,
+      "outdoor_road_01": 2
+    },
+    "home_01": {
+      "outdoor_fountain_01": 3,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 4,
+      "outdoor_mirror_lake": 3,
+      "home_01": 0,
+      "home_02": 2,
+      "home_03": 2,
+      "home_04": 2,
+      "home_05": 2,
+      "home_06": 3,
+      "indoor_teaching_building": 2,
+      "indoor_library": 3,
+      "indoor_dining_hall": 4,
+      "indoor_flower_cafe": 5,
+      "outdoor_road_01": 4
+    },
+    "home_02": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 3,
+      "home_01": 2,
+      "home_02": 0,
+      "home_03": 2,
+      "home_04": 2,
+      "home_05": 3,
+      "home_06": 3,
+      "indoor_teaching_building": 2,
+      "indoor_library": 3,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 3
+    },
+    "home_03": {
+      "outdoor_fountain_01": 3,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 3,
+      "home_01": 2,
+      "home_02": 2,
+      "home_03": 0,
+      "home_04": 2,
+      "home_05": 2,
+      "home_06": 2,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 3
+    },
+    "home_04": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 3,
+      "home_01": 2,
+      "home_02": 2,
+      "home_03": 2,
+      "home_04": 0,
+      "home_05": 2,
+      "home_06": 2,
+      "indoor_teaching_building": 2,
+      "indoor_library": 3,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 3
+    },
+    "home_05": {
+      "outdoor_fountain_01": 3,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 2,
+      "home_01": 2,
+      "home_02": 3,
+      "home_03": 2,
+      "home_04": 2,
+      "home_05": 0,
+      "home_06": 2,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 3
+    },
+    "home_06": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 2,
+      "home_01": 3,
+      "home_02": 3,
+      "home_03": 2,
+      "home_04": 2,
+      "home_05": 2,
+      "home_06": 0,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 2,
+      "indoor_flower_cafe": 4,
+      "outdoor_road_01": 3
+    },
+    "indoor_teaching_building": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 2,
+      "outdoor_mirror_lake": 3,
+      "home_01": 2,
+      "home_02": 2,
+      "home_03": 3,
+      "home_04": 2,
+      "home_05": 3,
+      "home_06": 3,
+      "indoor_teaching_building": 0,
+      "indoor_library": 2,
+      "indoor_dining_hall": 3,
+      "indoor_flower_cafe": 3,
+      "outdoor_road_01": 3
+    },
+    "indoor_library": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 2,
+      "outdoor_mirror_lake": 4,
+      "home_01": 3,
+      "home_02": 3,
+      "home_03": 4,
+      "home_04": 3,
+      "home_05": 4,
+      "home_06": 4,
+      "indoor_teaching_building": 2,
+      "indoor_library": 0,
+      "indoor_dining_hall": 4,
+      "indoor_flower_cafe": 3,
+      "outdoor_road_01": 3
+    },
+    "indoor_dining_hall": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 3,
+      "outdoor_mirror_lake": 2,
+      "home_01": 4,
+      "home_02": 3,
+      "home_03": 3,
+      "home_04": 3,
+      "home_05": 3,
+      "home_06": 2,
+      "indoor_teaching_building": 3,
+      "indoor_library": 4,
+      "indoor_dining_hall": 0,
+      "indoor_flower_cafe": 2,
+      "outdoor_road_01": 1
+    },
+    "indoor_flower_cafe": {
+      "outdoor_fountain_01": 2,
+      "outdoor_plaza_01": 3,
+      "outdoor_sports_field": 2,
+      "outdoor_mirror_lake": 3,
+      "home_01": 5,
+      "home_02": 4,
+      "home_03": 4,
+      "home_04": 4,
+      "home_05": 4,
+      "home_06": 4,
+      "indoor_teaching_building": 3,
+      "indoor_library": 3,
+      "indoor_dining_hall": 2,
+      "indoor_flower_cafe": 0,
+      "outdoor_road_01": 2
+    },
+    "outdoor_road_01": {
+      "outdoor_fountain_01": 1,
+      "outdoor_plaza_01": 2,
+      "outdoor_sports_field": 2,
+      "outdoor_mirror_lake": 2,
+      "home_01": 4,
+      "home_02": 3,
+      "home_03": 3,
+      "home_04": 3,
+      "home_05": 3,
+      "home_06": 3,
+      "indoor_teaching_building": 3,
+      "indoor_library": 3,
+      "indoor_dining_hall": 1,
+      "indoor_flower_cafe": 2,
+      "outdoor_road_01": 0
+    }
+  }
+}

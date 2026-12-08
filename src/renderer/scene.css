@@ -1,0 +1,39 @@
+.hd2d-canvas, .campus-scene {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.campus-scene {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.drag .campus-scene, .orbit .campus-scene { cursor: grabbing }
+.campus-locale-labels, .campus-students {
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  text-anchor: middle;
+  fill: #fffcf0;
+  font-weight: 650;
+}
+.campus-locale-labels { pointer-events: none }
+.campus-locale-labels text, .campus-students text {
+  stroke: #283d33;
+  stroke-width: 3.4px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+.campus-students [data-vid] { cursor: pointer }
+.campus-students .is-selected text { fill: #ffe6a3 }
+.campus-scene .bubbles { pointer-events: none; }
+.campus-scene .bubble rect, .campus-scene .bubble circle {
+  fill: #fffcf1;
+  stroke: #47604e;
+  stroke-width: 5;
+}
+.campus-scene .bubble text {
+  font: 500 56px "PingFang SC", "Microsoft YaHei", sans-serif;
+  fill: #243d33;
+}

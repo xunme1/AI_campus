@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#284c3a" />
+    <title>镜湖校园 · 校园沙盒</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5c4-1.3 6-.8 9 1.2 3-2 5-2.5 9-1.2v14c-4-1.3-6-.8-9 1.2-3-2-5-2.5-9-1.2zM12 6v14"/></symbol>
+      <symbol id="i-collapse" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6.6 18a4.6 4.6 0 0 1-.4-9.2 6.4 6.4 0 0 1 12.4.3A4.5 4.5 0 0 1 18 18z"/></symbol>
+      <symbol id="i-rain" viewBox="0 0 24 24"><path d="M6 14a4 4 0 0 1 0-8 5.3 5.3 0 0 1 10.2-.3A4.2 4.2 0 1 1 18 14M8 16l-1.5 3m6.5-3-1.5 3m6.5-3-1.5 3"/></symbol>
+      <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M3.4 7l17.2 10M3.4 17 20.6 7M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5M4.4 10.4l3.4-.9-.9-3.4M17 18l-.9-3.4 3.4-.9M4.4 13.6l3.4.9-.9 3.4M17 6l-.9 3.4 3.4.9"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+      <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="14" cy="4" r="1.7"/><path d="m7 12 2-4 4-1 3 5 3 1m-7-4-2 6 4 3 1 4m-5-7-1 4-3 3"/></symbol>
+      <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4z"/><path d="M8 10h.3m3.6 0h.3m3.6 0h.3"/></symbol>
+      <symbol id="i-street" viewBox="0 0 24 24"><path d="m3 19 7-8h4l7 8M4 4h4v9m12-9h-4v9M12 14v2m0 3v2"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 6zM3 14l9 6 9-6"/></symbol>
+      <symbol id="i-center" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+      <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 3v6"/></symbol>
+    </svg>
+    <main id="map" aria-label="可交互的高清像素校园地图"></main>
+    <header class="campus-title float">
+      <span class="map-mark"><svg class="icon"><use href="#i-map"/></svg></span>
+      <div><h1>镜湖校园</h1><span lang="en">Jinghu Campus</span></div>
+    </header>
+    <aside id="guide" class="guide float" aria-labelledby="guide-title">
+      <button id="guide-toggle" class="guide-heading" type="button" aria-expanded="true" aria-controls="guide-body">
+        <svg class="icon"><use href="#i-book"/></svg><span id="guide-title">校园手册</span>
+        <svg class="icon toggle-chevron"><use href="#i-collapse"/></svg>
+      </button>
+      <div id="guide-body">
+        <section class="environment" aria-labelledby="environment-label">
+          <div class="section-title">
+            <h2 id="environment-label">时间与天气</h2>
+            <output id="clock" for="time">09:30</output>
+          </div>
+          <input id="time" type="range" min="0" max="1440" step="1" value="570" aria-label="校园时间" aria-valuetext="09:30" />
+          <div class="time-scale" aria-hidden="true"><span>00:00</span><span>12:00</span><span>24:00</span></div>
+          <div class="weather-picker" role="group" aria-label="天气">
+            <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴</button>
+            <button type="button" data-weather="cloudy" aria-pressed="false"><svg class="icon"><use href="#i-cloud"/></svg>多云</button>
+            <button type="button" data-weather="rain" aria-pressed="false"><svg class="icon"><use href="#i-rain"/></svg>雨</button>
+            <button type="button" data-weather="snow" aria-pressed="false"><svg class="icon"><use href="#i-snow"/></svg>雪</button>
+          </div>
+        </section>
+        <section aria-labelledby="students-label">
+          <div class="section-title"><h2 id="students-label">在校学生</h2><span id="student-count" class="count"></span></div>
+          <div id="students" role="group" aria-label="选择并跟随学生"></div>
+        </section>
+        <section class="travel" aria-labelledby="selected-name">
+          <div class="section-title"><h2 id="selected-name">学生动态</h2><span id="student-status"></span></div>
+          <p class="current-place"><svg class="icon"><use href="#i-pin"/></svg><span id="current-locale">载入中…</span></p>
+          <div class="target-row">
+            <label for="destination">目的地</label>
+            <select id="destination"></select>
+          </div>
+          <div class="actions">
+            <button id="move" class="primary" type="button"><svg class="icon"><use href="#i-walk"/></svg>移动前往</button>
+            <button id="speak" type="button"><svg class="icon"><use href="#i-bubble"/></svg>测试气泡</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+    <div class="map-tools">
+      <div class="camera-picker float" role="group" aria-label="相机预设">
+        <button type="button" data-camera="street"><svg class="icon"><use href="#i-street"/></svg>街景</button>
+        <button type="button" data-camera="overhead"><svg class="icon"><use href="#i-grid"/></svg>俯视</button>
+        <button type="button" data-camera="center"><svg class="icon"><use href="#i-center"/></svg>居中</button>
+      </div>
+      <p class="map-help float"><svg class="icon"><use href="#i-mouse"/></svg>拖动平移 <i></i> 滚轮缩放 <i></i> 右拖旋转 <i></i> 悬停揭顶</p>
+    </div>
+    <div id="loading" role="status" aria-live="polite"><span>正在展开校园地图…</span></div>
+    <span id="notice" class="sr-only" role="status" aria-live="polite"></span>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
