@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "map_id": "jinghu-campus",
-  "map_hash": "7235943af082dc7436fa342aae136c365b1c08b9c96289d73ba971bb19631592",
+  "map_hash": "6e9a86c4c2c477c8ac54b27adb621d40f65e22a097f2b4dddbb727892b20054f",
   "locales": [
     {
       "id": "outdoor_fountain_01",
@@ -13,7 +13,8 @@
         {
           "id": "fountain_rim_seat",
           "name": "喷泉石沿座位",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [2685, 2058]
         }
       ]
     },
@@ -27,22 +28,26 @@
         {
           "id": "plaza_bulletin_board",
           "name": "校园公告栏",
-          "definition": "core:bulletin_board@1"
+          "definition": "core:bulletin_board@1",
+          "position": [2412, 1812]
         },
         {
           "id": "plaza_west_bench",
           "name": "广场西侧长椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [2472, 2140]
         },
         {
           "id": "plaza_east_bench",
           "name": "广场东侧长椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [3060, 2140]
         },
         {
           "id": "plaza_north_bench",
           "name": "广场北侧长椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [3048, 1824]
         }
       ]
     },
@@ -56,12 +61,14 @@
         {
           "id": "athletics_bench_west",
           "name": "田径场西侧休息椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [4176, 2409]
         },
         {
           "id": "athletics_bench_east",
           "name": "田径场东侧休息椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [4560, 2409]
         }
       ]
     },
@@ -75,7 +82,8 @@
         {
           "id": "lake_promenade_bench",
           "name": "镜湖南岸观景椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [1140, 3378]
         }
       ]
     },
@@ -84,27 +92,37 @@
       "name": "宿舍101",
       "category": "学生宿舍",
       "indoor": true,
+      "bounds": {
+        "x": 513.808,
+        "y": 653.3919999999999,
+        "width": 449.32800000000003,
+        "height": 279.312
+      },
       "arrival_node": "arrival_aisle_home_01",
       "props": [
         {
           "id": "home_01_single_bed_01__use_bed",
           "name": "宿舍101单人床",
-          "definition": "core:bed@2"
+          "definition": "core:bed@2",
+          "position": [668.644, 686.788]
         },
         {
           "id": "extra__dry_rations_home_01",
           "name": "干粮袋",
-          "definition": "core:rations@2"
+          "definition": "core:rations@2",
+          "position": [603.6736, 848.9104]
         },
         {
           "id": "water_supply_home_01",
           "name": "饮用水桶",
-          "definition": "core:drinking_water@1"
+          "definition": "core:drinking_water@1",
+          "position": [641.6236, 848.9104]
         },
         {
           "id": "home_01_study_desk",
           "name": "宿舍101书桌",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [859.79056, 734.39248]
         }
       ]
     },
@@ -113,27 +131,37 @@
       "name": "宿舍102",
       "category": "学生宿舍",
       "indoor": true,
+      "bounds": {
+        "x": 1151.5240000000001,
+        "y": 651.7040000000001,
+        "width": 444.048,
+        "height": 282.57599999999996
+      },
       "arrival_node": "arrival_aisle_home_02",
       "props": [
         {
           "id": "home_02_sleep_bed__sleep_side",
           "name": "宿舍102单人床",
-          "definition": "core:bed@2"
+          "definition": "core:bed@2",
+          "position": [1195.256, 702.164]
         },
         {
           "id": "extra__dry_rations_home_02",
           "name": "干粮袋",
-          "definition": "core:rations@2"
+          "definition": "core:rations@2",
+          "position": [1240.3336, 849.5072]
         },
         {
           "id": "water_supply_home_02",
           "name": "饮用水桶",
-          "definition": "core:drinking_water@1"
+          "definition": "core:drinking_water@1",
+          "position": [1282.3836000000001, 849.5072]
         },
         {
           "id": "home_02_study_desk",
           "name": "宿舍102书桌",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [1493.44096, 733.65104]
         }
       ]
     },
@@ -142,27 +170,37 @@
       "name": "宿舍103",
       "category": "学生宿舍",
       "indoor": true,
+      "bounds": {
+        "x": 516.524,
+        "y": 1227.704,
+        "width": 444.048,
+        "height": 282.57599999999996
+      },
       "arrival_node": "arrival_aisle_home_03",
       "props": [
         {
           "id": "home_03_sleep_bed__sleep_side",
           "name": "宿舍103单人床",
-          "definition": "core:bed@2"
+          "definition": "core:bed@2",
+          "position": [566.9839999999999, 1271.436]
         },
         {
           "id": "extra__dry_rations_home_03",
           "name": "干粮袋",
-          "definition": "core:rations@2"
+          "definition": "core:rations@2",
+          "position": [605.3335999999999, 1425.5072]
         },
         {
           "id": "water_supply_home_03",
           "name": "饮用水桶",
-          "definition": "core:drinking_water@1"
+          "definition": "core:drinking_water@1",
+          "position": [647.3836, 1425.5072]
         },
         {
           "id": "home_03_study_desk",
           "name": "宿舍103书桌",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [858.4409599999999, 1309.65104]
         }
       ]
     },
@@ -171,27 +209,37 @@
       "name": "宿舍104",
       "category": "学生宿舍",
       "indoor": true,
+      "bounds": {
+        "x": 1151.5240000000001,
+        "y": 1227.704,
+        "width": 444.048,
+        "height": 282.57599999999996
+      },
       "arrival_node": "arrival_aisle_home_04",
       "props": [
         {
           "id": "home_04_quiet_bed__sleep_side",
           "name": "宿舍104单人床",
-          "definition": "core:bed@2"
+          "definition": "core:bed@2",
+          "position": [1195.256, 1271.436]
         },
         {
           "id": "extra__dry_rations_home_04",
           "name": "干粮袋",
-          "definition": "core:rations@2"
+          "definition": "core:rations@2",
+          "position": [1240.3336, 1425.5072]
         },
         {
           "id": "water_supply_home_04",
           "name": "饮用水桶",
-          "definition": "core:drinking_water@1"
+          "definition": "core:drinking_water@1",
+          "position": [1282.3836000000001, 1425.5072]
         },
         {
           "id": "home_04_study_desk",
           "name": "宿舍104书桌",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [1493.44096, 1309.65104]
         }
       ]
     },
@@ -200,27 +248,37 @@
       "name": "宿舍105",
       "category": "学生宿舍",
       "indoor": true,
+      "bounds": {
+        "x": 513.808,
+        "y": 1805.392,
+        "width": 449.32800000000003,
+        "height": 279.312
+      },
       "arrival_node": "arrival_aisle_home_05",
       "props": [
         {
           "id": "home_05_single_bed_01__use_bed",
           "name": "宿舍105单人床",
-          "definition": "core:bed@2"
+          "definition": "core:bed@2",
+          "position": [522.9159999999999, 1917.7240000000002]
         },
         {
           "id": "extra__dry_rations_home_05",
           "name": "干粮袋",
-          "definition": "core:rations@2"
+          "definition": "core:rations@2",
+          "position": [603.6736, 2000.9104]
         },
         {
           "id": "water_supply_home_05",
           "name": "饮用水桶",
-          "definition": "core:drinking_water@1"
+          "definition": "core:drinking_water@1",
+          "position": [641.6236, 2000.9104]
         },
         {
           "id": "home_05_study_desk",
           "name": "宿舍105书桌",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [859.79056, 1886.39248]
         }
       ]
     },
@@ -229,27 +287,37 @@
       "name": "宿舍106",
       "category": "学生宿舍",
       "indoor": true,
+      "bounds": {
+        "x": 1151.5240000000001,
+        "y": 1803.704,
+        "width": 444.048,
+        "height": 282.57599999999996
+      },
       "arrival_node": "arrival_aisle_home_06",
       "props": [
         {
           "id": "home_06_sleep_bed__sleep_side",
           "name": "宿舍106单人床",
-          "definition": "core:bed@2"
+          "definition": "core:bed@2",
+          "position": [1195.256, 1847.436]
         },
         {
           "id": "extra__dry_rations_home_06",
           "name": "干粮袋",
-          "definition": "core:rations@2"
+          "definition": "core:rations@2",
+          "position": [1240.3336, 2001.5072]
         },
         {
           "id": "water_supply_home_06",
           "name": "饮用水桶",
-          "definition": "core:drinking_water@1"
+          "definition": "core:drinking_water@1",
+          "position": [1282.3836000000001, 2001.5072]
         },
         {
           "id": "home_06_study_desk",
           "name": "宿舍106书桌",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [1493.44096, 1885.65104]
         }
       ]
     },
@@ -258,62 +326,67 @@
       "name": "教学楼",
       "category": "教学设施",
       "indoor": true,
+      "bounds": {
+        "x": 2009.4,
+        "y": 516.4,
+        "width": 805.114,
+        "height": 491.25600000000003
+      },
       "arrival_node": "arrival_aisle_indoor_teaching_building",
       "props": [
         {
           "id": "lecture_podium",
           "name": "教师讲台",
-          "definition": "core:prop_c1c10c842b@1"
+          "definition": "core:prop_c1c10c842b@1",
+          "position": [2411.9570000000003, 615.3335]
         },
         {
           "id": "lecture_bulletin",
           "name": "课程公告板",
-          "definition": "core:bulletin_board@1"
+          "definition": "core:bulletin_board@1",
+          "position": [2643.9390000000003, 579.1716]
         },
         {
           "id": "lecture_instructor_seat",
           "name": "讲台座椅",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [2267.3094, 601.6875]
         },
         {
           "id": "lecture_desk_1",
           "name": "课桌与座椅 1",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [2121.9795, 714.267]
         },
         {
           "id": "lecture_desk_2",
           "name": "课桌与座椅 2",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [2313.0235000000002, 714.267]
         },
         {
           "id": "lecture_desk_3",
           "name": "课桌与座椅 3",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [2640.5275, 714.267]
         },
         {
           "id": "lecture_desk_4",
           "name": "课桌与座椅 4",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [2121.9795, 901.8995]
         },
         {
           "id": "lecture_desk_5",
           "name": "课桌与座椅 5",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [2313.0235000000002, 901.8995]
         },
         {
           "id": "lecture_desk_6",
           "name": "课桌与座椅 6",
-          "definition": "core:reading_desk@1"
-        },
-        {
-          "id": "lecture_desk_7",
-          "name": "课桌与座椅 7",
-          "definition": "core:reading_desk@1"
-        },
-        {
-          "id": "lecture_desk_8",
-          "name": "课桌与座椅 8",
-          "definition": "core:reading_desk@1"
+          "definition": "core:reading_desk@1",
+          "position": [2640.5275, 901.8995]
         }
       ]
     },
@@ -322,72 +395,115 @@
       "name": "图书馆",
       "category": "学术设施",
       "indoor": true,
+      "bounds": {
+        "x": 3528.4864000000002,
+        "y": 469.60159999999996,
+        "width": 743.008,
+        "height": 530.72
+      },
       "arrival_node": "arrival_aisle_indoor_library",
       "props": [
         {
           "id": "checkout_counter_north__service_public",
           "name": "图书馆借还书柜台",
-          "definition": "core:prop_f3121b95b9@1"
+          "definition": "core:prop_f3121b95b9@1",
+          "position": [3937.1408, 612.896]
         },
         {
           "id": "checkout_counter_north__service_staff",
           "name": "图书馆借还书柜台内侧",
-          "definition": "core:prop_bbab22b9f4@1"
-        },
-        {
-          "id": "reading_table_east__use_front",
-          "name": "图书馆东侧阅读桌",
-          "definition": "core:reading_desk@1"
-        },
-        {
-          "id": "reading_table_west__use_front",
-          "name": "图书馆写作桌",
-          "definition": "core:prop_9041ded504@1"
+          "definition": "core:prop_bbab22b9f4@1",
+          "position": [3937.1408, 538.5952]
         },
         {
           "id": "returns_book_cart_north_west__returns_front",
           "name": "图书馆还书车",
-          "definition": "core:prop_637a7dfbd1@1"
+          "definition": "core:prop_637a7dfbd1@1",
+          "position": [3670.454, 609.579]
         },
         {
           "id": "tall_bookshelf_west_upper__browse",
           "name": "图书馆西侧高书架",
-          "definition": "core:prop_25a762372b@1"
+          "definition": "core:prop_25a762372b@1",
+          "position": [3597.48, 655.3535999999999]
         },
         {
           "id": "initial:book-5",
           "name": "如何优雅地迟到",
-          "definition": "core:book-5@1"
+          "definition": "core:book-5@1",
+          "position": [3850.2354, 553.19]
         },
         {
           "id": "initial:book-6",
           "name": "失眠者年鉴",
-          "definition": "core:book-6@1"
+          "definition": "core:book-6@1",
+          "position": [3899.9904, 553.19]
         },
         {
           "id": "initial:book-7",
           "name": "镇上的猫会说话吗",
-          "definition": "core:book-7@1"
+          "definition": "core:book-7@1",
+          "position": [3949.7454000000002, 553.19]
         },
         {
           "id": "initial:book-8",
           "name": "居民手册·第〇版",
-          "definition": "core:book-8@1"
+          "definition": "core:book-8@1",
+          "position": [3999.5004, 553.19]
         },
         {
           "id": "initial:book-9",
           "name": "写给下一位读者",
-          "definition": "core:book-9@1"
+          "definition": "core:book-9@1",
+          "position": [4049.2554, 553.19]
         },
         {
           "id": "initial:book-10",
           "name": "第十三级台阶",
-          "definition": "core:book-10@1"
+          "definition": "core:book-10@1",
+          "position": [4099.0104, 553.19]
         },
         {
           "id": "initial:book-11",
           "name": "最后一班慢船",
-          "definition": "core:book-11@1"
+          "definition": "core:book-11@1",
+          "position": [4148.7654, 553.19]
+        },
+        {
+          "id": "reading_table_1",
+          "name": "图书馆阅览桌 1",
+          "definition": "core:reading_desk@1",
+          "position": [3682.3952000000004, 699.1379999999999]
+        },
+        {
+          "id": "reading_table_2",
+          "name": "图书馆阅览桌 2",
+          "definition": "core:reading_desk@1",
+          "position": [4008.788, 699.1379999999999]
+        },
+        {
+          "id": "reading_table_3",
+          "name": "图书馆阅览桌 3",
+          "definition": "core:reading_desk@1",
+          "position": [4181.272, 699.1379999999999]
+        },
+        {
+          "id": "reading_table_4",
+          "name": "图书馆阅览桌 4",
+          "definition": "core:reading_desk@1",
+          "position": [3682.3952000000004, 878.256]
+        },
+        {
+          "id": "reading_table_5",
+          "name": "图书馆阅览桌 5",
+          "definition": "core:reading_desk@1",
+          "position": [4008.788, 878.256]
+        },
+        {
+          "id": "reading_table_6",
+          "name": "图书馆阅览桌 6",
+          "definition": "core:reading_desk@1",
+          "position": [4181.272, 878.256]
         }
       ]
     },
@@ -396,47 +512,85 @@
       "name": "校园食堂",
       "category": "校园餐饮",
       "indoor": true,
+      "bounds": {
+        "x": 1970.6791999999998,
+        "y": 2603.4031999999997,
+        "width": 628.6336,
+        "height": 491.12
+      },
       "arrival_node": "arrival_aisle_indoor_dining_hall",
       "props": [
         {
-          "id": "dining_table_west__inspect_north",
-          "name": "校园食堂餐桌东端",
-          "definition": "core:dining_table@2"
-        },
-        {
-          "id": "dining_table_west__inspect_south",
-          "name": "校园食堂西侧餐桌",
-          "definition": "core:dining_table@2"
-        },
-        {
           "id": "dish_rack_kitchen_east__use_front",
           "name": "校园食堂餐具架",
-          "definition": "core:prop_4e2a97debc@1"
+          "definition": "core:prop_4e2a97debc@1",
+          "position": [2388.1312, 2657.4264]
         },
         {
           "id": "pantry_cabinet_kitchen_east__dough_front",
           "name": "校园食堂面团操作台",
-          "definition": "core:prop_eb63f82215@1"
+          "definition": "core:prop_eb63f82215@1",
+          "position": [2309.5519999999997, 2716.3608]
         },
         {
           "id": "pantry_cabinet_kitchen_east__open_front",
           "name": "校园食堂备餐柜",
-          "definition": "core:prop_7055da94bc@1"
+          "definition": "core:prop_7055da94bc@1",
+          "position": [2309.5519999999997, 2657.4264]
         },
         {
           "id": "pantry_cabinet_kitchen_east__serve_front",
           "name": "校园食堂递餐口",
-          "definition": "core:prop_2bdc99e6dc@1"
+          "definition": "core:prop_2bdc99e6dc@1",
+          "position": [2240.7952, 2657.4264]
         },
         {
           "id": "sink_cabinet_kitchen_west__use_front",
           "name": "校园食堂水槽",
-          "definition": "core:prop_10f9da8595@1"
+          "definition": "core:prop_10f9da8595@1",
+          "position": [2172.0384, 2657.4264]
         },
         {
           "id": "stove_oven_kitchen_west__use_front",
           "name": "校园食堂灶台",
-          "definition": "core:prop_c6e9a5d85f@1"
+          "definition": "core:prop_c6e9a5d85f@1",
+          "position": [2113.104, 2657.4264]
+        },
+        {
+          "id": "dining_table_1",
+          "name": "校园食堂餐桌 1",
+          "definition": "core:dining_table@2",
+          "position": [2067.6754, 2863.6967999999997]
+        },
+        {
+          "id": "dining_table_2",
+          "name": "校园食堂餐桌 2",
+          "definition": "core:dining_table@2",
+          "position": [2337.1775, 2863.6967999999997]
+        },
+        {
+          "id": "dining_table_3",
+          "name": "校园食堂餐桌 3",
+          "definition": "core:dining_table@2",
+          "position": [2506, 2863.6967999999997]
+        },
+        {
+          "id": "dining_table_4",
+          "name": "校园食堂餐桌 4",
+          "definition": "core:dining_table@2",
+          "position": [2067.6754, 3017.1718]
+        },
+        {
+          "id": "dining_table_5",
+          "name": "校园食堂餐桌 5",
+          "definition": "core:dining_table@2",
+          "position": [2337.1775, 3017.1718]
+        },
+        {
+          "id": "dining_table_6",
+          "name": "校园食堂餐桌 6",
+          "definition": "core:dining_table@2",
+          "position": [2506, 3017.1718]
         }
       ]
     },
@@ -445,42 +599,55 @@
       "name": "校园咖啡厅",
       "category": "校园餐饮",
       "indoor": true,
+      "bounds": {
+        "x": 3792.0032,
+        "y": 2676.0064,
+        "width": 624.0383999999999,
+        "height": 416.02559999999994
+      },
       "arrival_node": "arrival_aisle_indoor_flower_cafe",
       "props": [
         {
           "id": "espresso_machine_north__barista_use",
           "name": "校园咖啡厅咖啡机",
-          "definition": "core:coffee_machine@2"
+          "definition": "core:coffee_machine@2",
+          "position": [3917.6776, 2732.3432]
         },
         {
           "id": "pastry_display_west__inspect_display",
           "name": "校园咖啡厅糕点柜",
-          "definition": "core:prop_d8ed6d0f46@2"
+          "definition": "core:prop_d8ed6d0f46@2",
+          "position": [3848.34, 2836.3496]
         },
         {
           "id": "service_counter_north__customer_service",
           "name": "校园咖啡厅点单柜台",
-          "definition": "core:prop_91ab2f9d1f@1"
+          "definition": "core:prop_91ab2f9d1f@1",
+          "position": [3987.0152, 2836.3496]
         },
         {
           "id": "service_counter_north__staff_service",
           "name": "校园咖啡厅内侧柜台",
-          "definition": "core:prop_1f268c17ba@1"
+          "definition": "core:prop_1f268c17ba@1",
+          "position": [3987.0152, 2732.3432]
         },
         {
           "id": "small_table_greenhouse_chair_south__seat",
           "name": "校园咖啡厅花房座位",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [4368.372, 2940.3559999999998]
         },
         {
           "id": "west_table_chair_north__seat",
           "name": "校园咖啡厅西北座椅",
-          "definition": "core:prop_fb48cd2aaf@1"
+          "definition": "core:prop_fb48cd2aaf@1",
+          "position": [3822.3384, 2923.0216]
         },
         {
           "id": "west_table_chair_south__seat",
           "name": "校园咖啡厅主厅座位",
-          "definition": "core:seat@2"
+          "definition": "core:seat@2",
+          "position": [3883.0088, 2975.0248]
         }
       ]
     },

@@ -79,7 +79,8 @@ const loanShelf: Build = (k) => {
 /** 阅读桌：桌上一本摊开的书、一摞书、一盏台灯，北边一把椅子。看书的人坐在桌子后面 */
 const readingDesk: Build = (k) => {
   k.footprint(36, 35, 0, -16)
-  k.use = { at: [0, -26] }
+  // The front of the north chair's cushion, behind the tabletop.
+  k.use = { at: [0, -26], lift: 3.4 * T }
   woodChair(k, 0, -36, -1)
   const y = table(k, -30, 30, -15, 15)
   openBook(k, -4, 2, y)
@@ -90,7 +91,7 @@ const readingDesk: Build = (k) => {
 /** 写作桌：一沓稿纸、墨水瓶和羽毛笔、一盏台灯，北边一把椅子 */
 const writingDesk: Build = (k) => {
   k.footprint(36, 35, 0, -16)
-  k.use = { at: [0, -26] }
+  k.use = { at: [0, -26], lift: 3.4 * T }
   woodChair(k, 0, -36, -1)
   const y = table(k, -30, 30, -15, 15)
   k.box(-12, 6, -6, 8, y, y + 0.35 * T, {

@@ -156,10 +156,10 @@ const pastryCase: Build = (k) => {
   k.lamp([0, 3.5 * T, d + 6], '#ffc878', 96, 54, 0.8)
 }
 
-/** 咖啡馆的木椅：椅子在落点，南边摆一张小圆桌；人站在椅子和桌子之间 */
+/** 咖啡馆的木椅：南边一张小圆桌，人坐在朝桌子的坐垫前沿。 */
 const cafeChair: Build = (k) => {
   k.footprint(24, 46.5, 9, 31.5)
-  k.use = { at: [0, 17] }
+  k.use = { at: [0, 10], lift: 3.4 * T }
   woodChair(k, 0, 0, -1)
   tableware(k, 9, 54, roundTable(k, 9, 54, 24))
 }

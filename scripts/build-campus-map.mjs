@@ -124,27 +124,67 @@ for (let index = 0; index < 6; index++) {
   })
 }
 
-// Keep a central aisle and give every desk/seat an independent, stable prop ID.
+// Grid coordinates are room-local. Furniture footprints stay the same size after
+// unfolding, so leave a door-aligned aisle between columns in each room.
+function seatGrid(locale, prefix, definition, label, columns, rows) {
+  return rows.flatMap((y, row) => columns.map((x, column) => {
+    const n = row * columns.length + column + 1
+    const id = prefix + '_' + n
+    const name = label + ' ' + n
+    return { id, locale, definition, name, mark: { id, name, x, y } }
+  }))
+}
+
+function replaceTables(template, prefix, seats, stationSeats) {
+  template.props = template.props.filter(p => !p.id.startsWith(prefix + '_')).concat(seats)
+  // Keep the source activity stations at the desks/tables they serve.
+  for (const [stationId, seatNumber] of Object.entries(stationSeats)) {
+    const station = template.stations.find(s => s.id === stationId)
+    const { x, y } = seats[seatNumber - 1].mark
+    Object.assign(station.mark, { x, y })
+  }
+}
+
 const classroomId = 'indoor_teaching_building'
-const classroom = [
+const classroom = own(room(1180, 720, [
   ['lecture_podium', 'core:prop_c1c10c842b@1', '教师讲台', 590, 145],
   ['lecture_bulletin', 'core:bulletin_board@1', '课程公告板', 930, 92],
   ['lecture_instructor_seat', 'core:seat@2', '讲台座椅', 378, 125],
-]
-for (const [row, y] of [350, 540].entries()) {
-  for (const [column, x] of [215, 430, 750, 965].entries()) {
-    classroom.push(['lecture_desk_' + (row * 4 + column + 1), 'core:reading_desk@1', '课桌与座椅 ' + (row * 4 + column + 1), x, y])
-  }
-}
+]), classroomId)
+classroom.props.push(...seatGrid(classroomId, 'lecture_desk', 'core:reading_desk@1', '课桌与座椅',
+  [165, 445, 925], [290, 565]))
 town.building(classroomId, '教学楼', 'townhall', [2010, 516, 804, 492], {
-  room: own(room(1180, 720, classroom), classroomId),
+  room: classroom,
   look: { roof: ['#778995', '#5a6d7c', '#3d5362'], roofing: 'slate', wall: 'brick', shape: 'hip' },
   place: place('教学设施', '阶前的石径连着学苑路。室内课桌分列中央过道两侧，北端设讲台。', ['讲台', '课桌', '座椅', '课程公告板']),
 })
-town.building('indoor_library', '图书馆', 'colonnade', [3528, 470, 744, 530], {
+const libraryId = 'indoor_library'
+const library = structuredClone(roomOf(source, libraryId))
+const librarySeats = seatGrid(libraryId, 'reading_table', 'core:reading_desk@1', '图书馆阅览桌',
+  [328, 820, 1080], [570, 840])
+replaceTables(library, 'reading_table', librarySeats, {
+  slot_botanist_record_plants_01: 1, slot_library_write_01: 4, slot_library_read_east_01: 6,
+})
+for (const p of library.props) {
+  if (p.definition.startsWith('core:book-')) p.mark.y = 350
+}
+const cart = library.props.find(p => p.id.startsWith('returns_book_cart_'))
+const returns = library.stations.find(s => s.id === 'slot_library_shelve_returns_01')
+for (const { mark } of [cart, returns]) Object.assign(mark, { x: 310, y: 435 })
+town.building(libraryId, '图书馆', 'colonnade', [3528, 470, 744, 530], {
+  room: library,
   place: place('学术设施', '学苑路东端的柱廊图书馆，借还书柜台和高书架环绕阅览桌。', ['书架', '阅览桌', '借还书柜台']),
 })
-town.building('indoor_dining_hall', '校园食堂', 'canteen', [1970, 2604, 630, 490], {
+const diningId = 'indoor_dining_hall'
+const dining = structuredClone(roomOf(source, diningId))
+const diningSeats = seatGrid(diningId, 'dining_table', 'core:dining_table@2', '校园食堂餐桌',
+  [286, 725, 1000], [712, 962])
+replaceTables(dining, 'dining_table', diningSeats, {
+  slot_dining_eat_west_01: 1, slot_dining_eat_west_02: 4,
+  slot_dining_eat_east_01: 3, slot_dining_eat_east_02: 6,
+})
+town.building(diningId, '校园食堂', 'canteen', [1970, 2604, 630, 490], {
+  room: dining,
   place: place('校园餐饮', '广场西南边的学生食堂，餐桌后的备餐间通过递餐口供应三餐。', ['餐桌', '厨房', '递餐口']),
 })
 town.building('indoor_flower_cafe', '校园咖啡厅', 'cafe', [3792, 2676, 624, 416], {
@@ -273,20 +313,33 @@ function addInteriorArrivals({ layout, topology }) {
 function campusGraph(map) {
   const { layout, topology } = map
   const spaces = new Map(layout.spaces.map(s => [s.id, s]))
+  const marks = new Map(layout.props.map(p => [p.id, p]))
+  const unfolded = ({ space, x, y }) => {
+    const u = spaces.get(space)?.unfold
+    return u ? [u.offset_x + u.scale * x, u.offset_y + u.scale * y] : [x, y]
+  }
   const station = new Map(topology.stations.map(s => [s.id, s]))
   const transit = new Map(topology.locales.filter(l => l.kind === 'transit').map(l => [l.id, l]))
-  const locales = topology.places.map(p => ({
-    id: p.locale, name: p.name, category: p.type, indoor: spaces.has(p.locale),
-    arrival_node: station.get(p.arrival_station).node,
-    props: topology.props.filter(prop => prop.locale === p.locale).map(prop => ({
-      id: prop.id, name: prop.name, definition: prop.definition,
-    })),
-  }))
+  const locales = topology.places.map(p => {
+    const space = spaces.get(p.locale)
+    let bounds
+    if (space) {
+      const [x, y] = unfolded({ space: p.locale, ...space.bounds })
+      bounds = { x, y, width: space.bounds.width * space.unfold.scale, height: space.bounds.height * space.unfold.scale }
+    }
+    return {
+      id: p.locale, name: p.name, category: p.type, indoor: !!space, bounds,
+      arrival_node: station.get(p.arrival_station).node,
+      props: topology.props.filter(prop => prop.locale === p.locale).map(prop => ({
+        id: prop.id, name: prop.name, definition: prop.definition, position: unfolded(marks.get(prop.id)),
+      })),
+    }
+  })
   const nodeLocale = new Map(locales.map(l => [l.arrival_node, l.id]))
-  const nodes = layout.nodes.map(({ id, x, y, space }) => {
-    const u = spaces.get(space)?.unfold
-    return { id, space, locale: u ? space : nodeLocale.get(id) ?? roadId,
-      x: u ? u.offset_x + u.scale * x : x, y: u ? u.offset_y + u.scale * y : y }
+  const nodes = layout.nodes.map(node => {
+    const { id, space } = node
+    const [x, y] = unfolded(node)
+    return { id, space, locale: spaces.has(space) ? space : nodeLocale.get(id) ?? roadId, x, y }
   })
   const point = new Map(nodes.map(n => [n.id, [n.x, n.y]]))
   // Atlas edges describe street geometry. Door and indoor aisle passages

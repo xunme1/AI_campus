@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { CampusTopology } from '../../src/campusRoutes'
+import type { CampusTopology, Point } from '../../src/campusRoutes'
+import { LocalCampusBridge, type CampusWorldFrame } from '../../src/campusBridge'
 import { campusEventRegistry } from '../../src/events'
+import { placeName, separateFeet, type Rect } from '../../src/renderer/placement'
+import type { MapDocument } from '../../src/shared/mapDocument'
 import {
   SLOT_MINUTES, TICKS_PER_DAY, type InterruptedTrip, type PlannerContext, type PlannerPort,
   type ScheduleStep, type StudentKernelSnapshot, type ValidationIssue,
 } from '../../src/shared/simContracts'
 import { CampusSimulationEngine } from '../engine'
 import { MockPlanner } from '../mockPlanner'
-import { repairSchedule, validateSchedule } from '../validator'
+import { repairSchedule, ScheduleCursor, validateSchedule } from '../validator'
 
 const topology: CampusTopology = JSON.parse(readFileSync(new URL('../../public/campus_topology.json', import.meta.url), 'utf8'))
 const dorm = 'home_01'
@@ -32,7 +35,7 @@ function assertValid(context: PlannerContext, schedule: ScheduleStep[]) {
 test('catalog timings and every move cost use the shared ten-minute clock', () => {
   assert.equal(SLOT_MINUTES * TICKS_PER_DAY, 24 * 60)
   for (const [id, minSlots, maxSlots] of [
-    ['sleep_in_dorm', 2, 54], ['study_in_library', 2, 12], ['drink_at_cafe', 1, 4],
+    ['sleep_in_dorm', 2, 54], ['study_in_library', 2, 12], ['attend_class', 2, 6], ['drink_at_cafe', 1, 4],
     ['jog_at_sports_field', 2, 6], ['idle', 1, 6], ['initiate_chat', 1, 3],
   ] as const) {
     assert.deepEqual(campusEventRegistry.get(id)?.timing, { kind: 'bounded', minSlots, maxSlots })
@@ -209,7 +212,7 @@ function checkDay(student: StudentKernelSnapshot, day: number) {
     assert.ok(meals[index].startTick >= first && meals[index].startTick <= last,
       `${student.name} on day ${day}, meal ${index + 1} starts at ${meals[index].startTick}`)
   }
-  for (const event of ['study_in_library', 'drink_at_cafe', 'jog_at_sports_field']) {
+  for (const event of ['attend_class', 'study_in_library', 'drink_at_cafe', 'jog_at_sports_field']) {
     assert.ok(student.schedule.some(s => s.eventId === event), `${student.name} lacks ${event}`)
   }
 }
@@ -383,4 +386,230 @@ test('a two-slot walk started between ticks can resume its final slot before mid
   assert.equal(engine.meta.day, 2)
   assert.equal(engine.meta.tickInDay, 0)
   assert.equal(engine.students[0].locale, 'home_02')
+})
+
+const seatedRooms = [
+  { locale: hall, prefix: 'dining_table', definition: 'core:dining_table@2', name: '校园食堂餐桌', event: 'eat_at_canteen' },
+  { locale: 'indoor_library', prefix: 'reading_table', definition: 'core:reading_desk@1', name: '图书馆阅览桌', event: 'study_in_library' },
+  { locale: 'indoor_teaching_building', prefix: 'lecture_desk', definition: 'core:reading_desk@1', name: '课桌与座椅', event: 'attend_class' },
+] as const
+
+function assertSeparated(points: Point[], minimum: number) {
+  for (const [index, [x, y]] of points.entries()) {
+    for (const [otherX, otherY] of points.slice(index + 1)) {
+      assert.ok(Math.hypot(otherX - x, otherY - y) >= minimum,
+        `(${x}, ${y}) and (${otherX}, ${otherY}) must be at least ${minimum} map units apart`)
+    }
+  }
+}
+
+test('every topology prop has its unfolded map position and each seating grid has exactly six desks or tables', () => {
+  const map: MapDocument = JSON.parse(readFileSync(new URL('../../public/campus_map.json', import.meta.url), 'utf8'))
+  const marks = new Map(map.layout.props.map(mark => [mark.id, mark]))
+  const spaces = new Map(map.layout.spaces.map(space => [space.id, space]))
+  const props = topology.locales.flatMap(locale => locale.props)
+  assert.equal(map.content_hash, topology.map_hash)
+  assert.deepEqual(new Set(props.map(p => p.id)), new Set(marks.keys()))
+  for (const prop of props) {
+    const mark = marks.get(prop.id)!
+    const u = spaces.get(mark.space)?.unfold
+    assert.deepEqual(prop.position, u ? [u.offset_x + u.scale * mark.x, u.offset_y + u.scale * mark.y] : [mark.x, mark.y], prop.id)
+    assert.ok(prop.position.every(Number.isFinite))
+  }
+  for (const { locale, prefix, definition, name } of seatedRooms) {
+    const room = topology.locales.find(l => l.id === locale)!
+    const seats = room.props.filter(p => p.id.startsWith(prefix) || p.definition === definition)
+    assert.deepEqual(seats.map(p => p.id).sort(), Array.from({ length: 6 }, (_, i) => prefix + '_' + (i + 1)))
+    for (const seat of seats) {
+      assert.equal(seat.definition, definition)
+      assert.equal(seat.name, name + ' ' + seat.id.slice(-1))
+    }
+    const points = seats.map(p => p.position!)
+    const rows = new Set(points.map(([, y]) => y))
+    assert.equal(rows.size, 2)
+    for (const row of rows) assert.equal(points.filter(([, y]) => y === row).length, 3)
+    assertSeparated(points, 90)
+  }
+})
+
+function assertRoomFull(students: CampusWorldFrame['students'], locale: string, prefix: string) {
+  const seats = topology.locales.find(l => l.id === locale)!.props.filter(prop => prop.id.startsWith(prefix))
+  assert.equal(students.length, 6)
+  assert.deepEqual(new Set(students.map(s => s.seatPropId)), new Set(seats.map(p => p.id)))
+  for (const student of students) {
+    assert.equal(student.locale, locale)
+    assert.deepEqual(student.position, seats.find(p => p.id === student.seatPropId)!.position)
+  }
+  assertSeparated(students.map(s => s.position), 90)
+}
+
+test('the default timetable seats all six students at once for class, library study and lunch', async () => {
+  const engine = await CampusSimulationEngine.create({ startTick: 0 })
+  const observed = new Set<string>()
+  while (engine.meta.tickInDay < 86) {
+    const { students } = engine.snapshot()
+    for (const { event, locale, prefix } of seatedRooms) {
+      if (students.every(s => s.schedule[s.activeStepIndex].eventId === event)) {
+        assertRoomFull(students, locale, prefix)
+        observed.add(event)
+      }
+    }
+    for (const student of students.filter(s => s.destination)) assert.equal(student.seatPropId, undefined)
+    await engine.stepTick()
+  }
+  assert.equal(observed.size, seatedRooms.length)
+})
+
+test('walking playback frames keep the seated classmates anchored between snapshots', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const engine = await CampusSimulationEngine.create({ startTick: 45, msPerTick: 2000 })
+  t.after(() => engine.dispose())
+  let seated = engine.students.filter(s => s.seatPropId)
+  while (!seated.length || !engine.students.some(s => s.destination)) {
+    assert.ok(engine.meta.tickInDay < 70, 'expected seated students and walkers in the morning')
+    await engine.stepTick()
+    seated = engine.students.filter(s => s.seatPropId)
+  }
+  const anchors = seated.map(s => [s.id, s.seatPropId, s.position])
+  let frame: CampusWorldFrame | undefined
+  engine.subscribe(msg => { if (msg.type === 'frame') frame = msg.frame })
+  await engine.play()
+  now += 50
+  t.mock.timers.tick(50)
+  assert.ok(frame)
+  assert.deepEqual(frame.students.filter(s => s.seatPropId).map(s => [s.id, s.seatPropId, s.position]), anchors)
+  assert.ok(frame.students.filter(s => s.destination).every(s => !s.seatPropId))
+})
+
+test('a simultaneous departure frees the last seat for an arrival, with stable assignments across replans and midnight', async () => {
+  // Five seats force the arriving first student to use the departing last student's seat on the same tick.
+  const limited = structuredClone(topology)
+  const room = limited.locales.find(l => l.id === hall)!
+  room.props = room.props.filter(p => p.id !== 'dining_table_6')
+  const swap = 135
+  const plan = (context: PlannerContext) => {
+    const cursor = new ScheduleCursor(context)
+    if (context.day === 1) {
+      if (context.student.id === 'student_01') cursor.fillUntil(swap - limited.slots_10min[context.currLocale][hall])
+      cursor.moveTo(hall)
+      cursor.append('eat_at_canteen', {})
+      if (context.student.id === 'student_06') {
+        cursor.fillUntil(swap)
+        cursor.moveTo(context.student.dorm)
+      }
+    }
+    cursor.fillUntil(TICKS_PER_DAY)
+    return cursor.steps
+  }
+  const engine = await CampusSimulationEngine.create({ startTick: 120, topology: limited, planner: {
+    planDay: plan,
+    replanRemaining(context) {
+      const cursor = new ScheduleCursor(context)
+      cursor.append('eat_at_canteen', {})
+      cursor.fillUntil(TICKS_PER_DAY)
+      return cursor.steps
+    },
+  } })
+  while (engine.meta.tickInDay < swap - 1) await engine.stepTick()
+  const before = engine.snapshot().students.map(s => s.seatPropId)
+  assert.equal(before[0], undefined)
+  assert.equal(new Set(before.slice(1)).size, 5)
+  assert.ok(before.slice(1).every(Boolean))
+  await engine.stepTick()
+  const after = engine.snapshot().students
+  assert.equal(after[5].destination, after[5].dorm)
+  assert.equal(after[5].seatPropId, undefined)
+  assert.equal(after[0].seatPropId, before[5])
+  assert.deepEqual(after.slice(1, 5).map(s => s.seatPropId), before.slice(1, 5))
+  const occupied = after.slice(0, 5).map(s => [s.seatPropId, s.position])
+  await engine.interruptAgent(after[2].id)
+  while (engine.meta.day === 1) {
+    assert.deepEqual(engine.students.slice(0, 5).map(s => [s.seatPropId, s.position]), occupied)
+    await engine.stepTick()
+  }
+  assert.deepEqual(engine.students.slice(0, 5).map(s => [s.seatPropId, s.position]), occupied)
+  assert.match(engine.students[5].seatPropId ?? '', /bed/)
+})
+
+test('café overflow and outdoor idling give every student a separate place to stand', async () => {
+  const cafe = 'indoor_flower_cafe'
+  const plaza = 'outdoor_plaza_01'
+  const plan = (context: PlannerContext) => {
+    const cursor = new ScheduleCursor(context)
+    cursor.moveTo(cafe)
+    cursor.fillUntil(60)
+    cursor.append('drink_at_cafe', { slots: 2 })
+    cursor.moveTo(plaza)
+    cursor.fillUntil(TICKS_PER_DAY)
+    return cursor.steps
+  }
+  const engine = await CampusSimulationEngine.create({ startTick: 50, planner: { planDay: plan, replanRemaining: plan } })
+  while (engine.meta.tickInDay < 60) await engine.stepTick()
+  const cafeSeats = topology.locales.find(l => l.id === cafe)!.props.filter(p => p.id.endsWith('__seat'))
+  const seated = engine.students.filter(s => s.seatPropId)
+  assert.deepEqual(seated.map(s => s.seatPropId).sort(), cafeSeats.map(p => p.id).sort())
+  assertSeparated(engine.students.map(s => s.position), 26)
+  while (engine.meta.tickInDay < 70) await engine.stepTick()
+  assert.ok(engine.students.every(s => s.locale === plaza && !s.seatPropId))
+  assertSeparated(engine.students.map(s => s.position), 26)
+})
+
+test('offline arrivals allocate all six seats and release them as soon as the next walk starts', t => {
+  let now = 0
+  let nextFrame: FrameRequestCallback
+  t.mock.method(performance, 'now', () => now)
+  globalThis.requestAnimationFrame = callback => { nextFrame = callback; return 1 }
+  globalThis.cancelAnimationFrame = () => {}
+  const bridge = new LocalCampusBridge(topology)
+  t.after(() => {
+    bridge.dispose()
+    Reflect.deleteProperty(globalThis, 'requestAnimationFrame')
+    Reflect.deleteProperty(globalThis, 'cancelAnimationFrame')
+  })
+  let frame!: CampusWorldFrame
+  bridge.subscribe(next => { frame = next })
+  for (const { locale, prefix } of seatedRooms) {
+    for (const { id } of frame.students) bridge.dispatch({ type: 'move', student: id, destination: locale })
+    assert.ok(frame.students.every(s => s.destination === locale && !s.seatPropId))
+    now += 60000
+    nextFrame!(now)
+    assertRoomFull(frame.students, locale, prefix)
+  }
+})
+
+test('six coincident villagers can separate next to a room corner at different camera angles', () => {
+  const keepInside = (x: number, y: number): Point => [
+    Math.max(24, Math.min(320, x)), Math.max(24, Math.min(260, y)),
+  ]
+  for (const yaw of [0, Math.PI / 3, Math.PI, Math.PI * 1.75]) {
+    const taken: Point[] = [[24, 24]]
+    // The first point is an occupied chair. Nearby walkers must make room for it.
+    for (let i = 1; i < 6; i++) {
+      const point = separateFeet(24, 24, yaw, taken, keepInside)
+      assert.deepEqual(point, separateFeet(24, 24, yaw, taken, keepInside))
+      assert.deepEqual(point, keepInside(...point))
+      taken.push(point)
+    }
+    assert.deepEqual(taken[0], [24, 24])
+    assertSeparated(taken, 26)
+  }
+})
+
+test('six nameplates stay in view and clear of every body and previously placed label', () => {
+  const view = { x: 0, y: 0, width: 400, height: 240 }
+  const bodies = Array.from({ length: 6 }, (_, i) => ({
+    x: 110 + (i % 3) * 18, y: 8 + Math.floor(i / 3) * 60, width: 40, height: 70,
+  }))
+  const blocked: Rect[] = [...bodies]
+  for (const { x, y } of bodies) {
+    const name = placeName({ x: x - 12, y: y - 19, width: 64, height: 18 }, blocked, view)
+    assert.ok(name.x >= 0 && name.y >= 0 && name.x + name.width <= view.width && name.y + name.height <= view.height)
+    for (const box of blocked) {
+      assert.ok(name.x + name.width <= box.x || box.x + box.width <= name.x ||
+        name.y + name.height <= box.y || box.y + box.height <= name.y)
+    }
+    blocked.push(name)
+  }
 })

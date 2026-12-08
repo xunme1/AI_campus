@@ -6,8 +6,9 @@ export interface CampusLocale {
   name: string
   category: string
   indoor: boolean
+  bounds?: { x: number; y: number; width: number; height: number }
   arrival_node: string
-  props: { id: string; name: string; definition: string }[]
+  props: { id: string; name: string; definition: string; position?: Point }[]
 }
 
 interface CampusNode {

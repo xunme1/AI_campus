@@ -8,14 +8,15 @@ const library = 'indoor_library'
 const cafe = 'indoor_flower_cafe'
 const field = 'outdoor_sports_field'
 const canteen = 'indoor_dining_hall'
+const classroom = 'indoor_teaching_building'
 
 const routines = [
-  { topic: '建筑速写', book: '园林与建筑', drink: '桂花拿铁', morning: library, afternoon: cafe },
-  { topic: '算法练习', book: '计算的故事', drink: '冰美式', morning: library, afternoon: field },
-  { topic: '植物标本笔记', book: '校园植物志', drink: '茉莉花茶', morning: cafe, afternoon: library },
-  { topic: '街区步行调查', book: '城市意象', drink: '手冲咖啡', morning: field, afternoon: cafe },
-  { topic: '现代诗选读', book: '四季诗选', drink: '燕麦拿铁', morning: library, afternoon: cafe },
-  { topic: '水质监测作业', book: '湖泊生态', drink: '柠檬冰茶', morning: field, afternoon: library },
+  { topic: '建筑速写', book: '园林与建筑', drink: '桂花拿铁', afterLunch: library, afternoon: cafe },
+  { topic: '算法练习', book: '计算的故事', drink: '冰美式', afterLunch: library, afternoon: field },
+  { topic: '植物标本笔记', book: '校园植物志', drink: '茉莉花茶', afterLunch: cafe, afternoon: library },
+  { topic: '街区步行调查', book: '城市意象', drink: '手冲咖啡', afterLunch: field, afternoon: cafe },
+  { topic: '现代诗选读', book: '四季诗选', drink: '燕麦拿铁', afterLunch: library, afternoon: cafe },
+  { topic: '水质监测作业', book: '湖泊生态', drink: '柠檬冰茶', afterLunch: field, afternoon: library },
 ]
 
 interface Visit {
@@ -82,13 +83,13 @@ function timetable(ctx: PlannerContext): ScheduleStep[] {
   atHome(wake, 'sleep_in_dorm', '夜间休息')
   atHome(wake + 2, 'idle', '起床洗漱，带好今天要用的书。')
   meal(52 + offset, '早餐', ordinal % 2 ? '青菜汤面' : '豆浆和包子')
-  activity(65 + offset, routine.morning, '上午活动')
-  activity(70 + offset, routine.morning === library ? cafe : library, '课间小憩')
+  visit(cursor, 62, { locale: classroom, eventId: 'attend_class', note: '上午课程', after: '整理课堂笔记。' })
+  activity(70, library, '课后自习')
   meal(77 + offset, '午餐', ordinal % 2 ? '番茄鸡蛋盖饭' : '菌菇米线')
-  activity(88 + offset, routine.afternoon, '午后安排')
-  const remaining = [library, field, cafe].find(place => place !== routine.morning && place !== routine.afternoon)!
-  activity(99 + offset, remaining, '下午活动')
-  activity(106 + offset, routine.afternoon === library ? cafe : library, '晚饭前的自由时间')
+  activity(88 + offset, routine.afterLunch, '午后安排')
+  activity(99 + offset, routine.afternoon, '下午活动')
+  const remaining = [library, field, cafe].find(place => place !== routine.afterLunch && place !== routine.afternoon)!
+  activity(106 + offset, remaining, '晚饭前的自由时间')
   meal(113 + offset, '晚餐', ordinal % 2 ? '时蔬炒饭' : '小馄饨')
   activity(127 + offset, ordinal % 2 ? cafe : library, ordinal % 2 ? '晚间放松' : '晚自习')
   atHome(133 + offset, 'idle', '洗漱、整理书包，准备休息。')

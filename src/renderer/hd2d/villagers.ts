@@ -58,8 +58,10 @@ export interface VillagerPlacement {
   look: string
   x: number
   y: number
-  /** 为避开家具和墙而做的显示偏移，不进入名册位置与行走时间轴。 */
-  offset?: [number, number]
+  /** Assigned furniture instance. Its arranged use point is independent of camera angle. */
+  seatPropId?: string
+  /** Older placements can describe a prop interaction by its map position alone. */
+  useNearbyProp?: boolean
   visible: boolean
   /** Instantly place this resident and discard buffered movement. */
   snap?: boolean
@@ -137,6 +139,8 @@ interface Villager {
   /** 最后一次行走的世界方向；转动镜头时静止的人也换到相应朝向帧。 */
   facing: [number, number]
   offset: [number, number]
+  /** Absolute height of a furniture use point (chair cushion, bench, bed). */
+  seatHeight?: number
   walked: number
   /** 走到这么远时落下一个脚印（踩踏图用），左右脚交替 */
   nextStep: number
@@ -267,12 +271,6 @@ export class Villagers {
         v = this.create(p)
         changed = true
       }
-      const offset = p.offset ?? [0, 0]
-      if (offset[0] !== v.offset[0] || offset[1] !== v.offset[1]) {
-        v.offset = [offset[0], offset[1]]
-        this.moveTo(v, ...v.at)
-        changed = true
-      }
       if (v.mesh.visible !== p.visible) changed = true
       v.mesh.visible = v.contact.visible = p.visible
       if (v.faceToward?.[0] !== p.faceToward?.[0] || v.faceToward?.[1] !== p.faceToward?.[1])
@@ -291,7 +289,7 @@ export class Villagers {
         v.path = [{ t: this.latest, x: v.at[0], y: v.at[1] }]
       }
       const end = v.path[v.path.length - 1]
-      const snap = import.meta.env.DEV && p.snap
+      const snap = p.seatPropId || (import.meta.env.DEV && p.snap)
       if (end.x === p.x && end.y === p.y && !(snap && v.path.length > 1)) continue
       if (snap || !p.visible || Math.hypot(p.x - end.x, p.y - end.y) > JUMP) {
         // 看不见的人、进出门换地点的人直接放到新位置
@@ -533,13 +531,30 @@ export class Villagers {
     return v?.mesh.visible ? [v.at[0] + v.offset[0], v.at[1] + v.offset[1]] : undefined
   }
 
+  /** Interpolated feet before display offsets, so a passing pair can be separated mid-step. */
+  at(id: string) {
+    return this.all.get(id)?.at
+  }
+
+  place(id: string, x: number, y: number, seatHeight?: number) {
+    const v = this.all.get(id)
+    if (!v) return false
+    const dx = x - v.at[0], dy = y - v.at[1]
+    if (dx === v.offset[0] && dy === v.offset[1] && v.seatHeight === seatHeight) return false
+    v.offset = [dx, dy]
+    v.seatHeight = seatHeight
+    this.moveTo(v, ...v.at)
+    this.placeBeam(v)
+    return true
+  }
+
   /** 立牌比名册里的位置落后多少（地图单位）：名字和心声泡按它跟着立牌平移 */
   lag(id: string): [number, number] | undefined {
     const v = this.all.get(id)
     if (!v) return
     const end = v.path[v.path.length - 1]
     // 站在桥上抬高了的，名字和心声泡也跟着往画面上方挪（离镜头远的方向）
-    const up = PIXEL - riseOf(this.lift(v.at[0] + v.offset[0], v.at[1] + v.offset[1]), this.tilt)
+    const up = -riseOf(v.mesh.position.y, this.tilt)
     return [
       v.at[0] - end.x + v.offset[0] + up * this.tilt.yawSin,
       v.at[1] - end.y + v.offset[1] + up * this.tilt.yawCos,
@@ -692,6 +707,7 @@ export class Villagers {
       look: v.gazeAt,
       sky: this.sky,
       pose: v.cue.verb ? poseOf(v.cue.verb) : undefined,
+      seated: v.seatHeight !== undefined && v.seatHeight > 0,
       mood: this.moodNow(v, now),
       talk: v.talk,
       hear: v.hear,
@@ -888,7 +904,7 @@ export class Villagers {
       path: [{ t: this.latest, x: p.x, y: p.y }],
       dir: 'down',
       facing: [0, 1],
-      offset: p.offset ?? [0, 0],
+      offset: [0, 0],
       walked: 0,
       nextStep: STEP,
       leftFoot: false,
@@ -905,11 +921,15 @@ export class Villagers {
 
   private moveTo(v: Villager, x: number, y: number) {
     v.at = [x, y]
-    // 往镜头方向挪一个像素，站在同一处的道具前面；在桥上就站到桥面上
-    const up = this.lift(x + v.offset[0], y + v.offset[1])
-    stand(v.mesh, x + v.offset[0], y + v.offset[1], this.tilt, PIXEL)
-    v.mesh.position.y += up
-    v.contact.position.set(x + v.offset[0], 0.35 + up, y + v.offset[1])
+    const px = x + v.offset[0], py = y + v.offset[1]
+    const up = v.seatHeight ?? this.lift(px, py)
+    stand(v.mesh, px, py, this.tilt)
+    v.mesh.position.y = up
+    // Body texels use standee's alpha cutout and upright per-pixel depth against furniture.
+    // Submit farther feet first as the tie-breaker for nearly coplanar sprites after a turn.
+    const toward = px * this.tilt.yawSin + py * this.tilt.yawCos
+    v.mesh.renderOrder = toward * this.tilt.cos + up * this.tilt.sin
+    v.contact.position.set(px, 0.35 + this.lift(px, py), py)
   }
 
   private face(v: Villager) {

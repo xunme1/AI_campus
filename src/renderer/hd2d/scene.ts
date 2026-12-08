@@ -4,6 +4,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import type { Atlas } from 'town-shared/mapDocument'
 import type { DecorPlan } from '../decor'
+import { separateFeet } from '../placement'
 import { fromPx, MARGIN, OUTDOOR_SPACE, PIXEL, pxIndex, roomPoint, toPx } from '../grid'
 import { WALL_CAP } from '../palette'
 import { mownLawn, OPEN, paintGround, treeShape, type Ground } from '../pixel/terrain'
@@ -774,7 +775,10 @@ export class HdScene {
     this.lastDraw = t
     // 人的头发跟着风场摆，要求减少动画时呼吸、眨眼这些小动作也停
     this.villagers.setAir(this.weather.calm, this.swayAt)
-    if (this.villagers.step(t)) this.onVillagersMoved?.()
+    if (this.villagers.step(t)) {
+      this.placeVillagers()
+      this.onVillagersMoved?.()
+    }
     // 提着的灯笼是会走的灯：人走到哪，光照图上那一块跟着重画；打着伞的人头顶不落雨
     this.lightmap.setCarried(this.villagers.lanterns(), this.lanternColor)
     if (this.weather.rainLevel > 0) this.weather.setUmbrellas(this.villagers.umbrellas())
@@ -1760,8 +1764,7 @@ export class HdScene {
       onFountains = fountainLift(this.fountains)
     const lift = (x: number, y: number) =>
       onBridges(x, y) || onStands(x, y) || inPavilion(x, y) || onFountains(x, y)
-    // 躺在床上的人按床面垫高
-    this.villagers.lift = (x, y) => lift(x, y) || (this.models?.liftAt(x, y) ?? 0)
+    this.villagers.lift = lift
     this.props.lift = lift
   }
 
@@ -1864,52 +1867,76 @@ export class HdScene {
     this.setClock(minutes, weather)
   }
 
-  /** 屋里的立牌收到墙内侧，见 keepInside */
-  private inside(x: number, y: number, half: number) {
-    for (const house of this.houses)
-      [x, y] = keepInside(
-        house,
-        this.partitions.get(house.id),
-        x,
-        y,
-        half * Math.abs(this.tilt.yawCos),
-        half * Math.abs(this.tilt.yawSin)
-      )
-    return [x, y] as [number, number]
+  private houseAt(x: number, y: number) {
+    return this.houses.find(h => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h)
+  }
+
+  /** Keep a display offset in the original room, including when it crosses an outside wall. */
+  private inside(x: number, y: number, half: number, house = this.houseAt(x, y)): [number, number] {
+    if (!house) return [x, y]
+    return keepInside(
+      house, this.partitions.get(house.id),
+      Math.max(house.x, Math.min(house.x + house.w, x)),
+      Math.max(house.y, Math.min(house.y + house.h, y)),
+      half * Math.abs(this.tilt.yawCos), half * Math.abs(this.tilt.yawSin)
+    )
   }
 
   /** 最近一次的道具立牌，村民用道具时站到它前面 */
   private propPlacements: PropPlacement[] = []
+  private villagerPlacements: VillagerPlacement[] = []
 
   /** 立牌每帧挪过之后、以及新名册改了目标之后调用：SVG 里的名字和心声泡按 villagerLag 跟上立牌 */
   onVillagersMoved?: () => void
 
   /** 村民位置；fresh 表示这是新来的一份名册。两份之间由场景自己匀速走过去（见 villagers.ts） */
   setVillagers(placements: VillagerPlacement[], fresh = false) {
-    const changed = this.villagers.sync(
-      placements.map((p) => {
-        // 落脚点就在道具上时，人站到道具底边前面一点，不站进家具里
-        const at = this.propPlacements.find(
-          (q) =>
-            q.visible && (q.url || this.models?.has(q.id)) && Math.hypot(q.x - p.x, q.y - p.y) < 8
-        )
-        // 立体道具各有各的操作位（柜台跟前、椅子和桌子之间、床上），不随镜头转
-        const use = at && this.models?.useOf(at.id)
-        if (use) return { ...p, offset: [use.x - p.x, use.y - p.y] as [number, number] }
-        const toward = at ? at.size * PROP_BASE + 4 : 0
-        const [x, y] = this.inside(
-          p.x + toward * this.tilt.yawSin,
-          p.y + toward * this.tilt.yawCos,
-          VILLAGER_HALF
-        )
-        return { ...p, offset: [x - p.x, y - p.y] as [number, number] }
-      }),
-      fresh
-    )
+    this.villagerPlacements = placements
+    const changed = this.villagers.sync(placements, fresh)
+    const placed = this.placeVillagers()
     // 名字已经按名册摆到了新位置，立牌还在后面：马上按落后的距离挪回立牌头上
     this.onVillagersMoved?.()
     // 有人进出、显隐的等下一个节拍画；只是换了目标点的，走过去时再画
-    if (changed) this.ambient = true
+    if (changed || placed) this.ambient = true
+  }
+
+  private placeVillagers() {
+    const spots = this.villagerPlacements.filter(p => p.visible).map(p => {
+      const [px, py] = this.villagers.at(p.id)!
+      const nearby = p.useNearbyProp && this.propPlacements.find(q =>
+        q.visible && (q.url || this.models?.has(q.id)) && Math.hypot(q.x - px, q.y - py) < 8)
+      const propId = p.seatPropId ?? (nearby ? nearby.id : undefined)
+      const use = propId ? this.models?.useOf(propId) : undefined
+      const house = this.houseAt(px, py)
+      const toward = nearby && !use ? nearby.size * PROP_BASE + 4 : 0
+      const [x, y] = use ? [use.x, use.y] : this.inside(
+        px + toward * this.tilt.yawSin, py + toward * this.tilt.yawCos, VILLAGER_HALF, house)
+      return { id: p.id, propId, use, house, x, y }
+    }).sort((a, b) => a.id.localeCompare(b.id))
+
+    // Reserve one exact use point per distinct prop before displacing any duplicate or passerby.
+    const taken = new Map<House | undefined, [number, number][]>()
+    const claimed = new Set<string>()
+    const free = []
+    let changed = false
+    for (const spot of spots) {
+      if (!taken.has(spot.house)) taken.set(spot.house, [])
+      if (spot.use && spot.propId && !claimed.has(spot.propId)) {
+        claimed.add(spot.propId)
+        taken.get(spot.house)!.push([spot.x, spot.y])
+        if (this.villagers.place(spot.id, spot.x, spot.y, spot.use.lift)) changed = true
+      } else free.push(spot)
+    }
+    for (const { id, house, x, y } of free) {
+      const neighbors = taken.get(house)!
+      const [px, py] = separateFeet(x, y, this.tilt.yaw, neighbors, (cx, cy) => {
+        if (!house && this.houseAt(cx, cy)) return undefined
+        return this.inside(cx, cy, VILLAGER_HALF, house)
+      })
+      neighbors.push([px, py])
+      if (this.villagers.place(id, px, py)) changed = true
+    }
+    return changed
   }
 
   /** 立牌比名册里的位置落后多少（地图单位）；不在场的人为 undefined */
@@ -2033,9 +2060,7 @@ export class HdScene {
     // 按屋子分组：灯塔里是剖开的塔，不摆立体家具
     const groups = new Map<House | undefined, { p: PropPlacement; build: Build }[]>()
     for (const p of placements) {
-      const house = this.houses.find(
-        (h) => p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h
-      )
+      const house = this.houseAt(p.x, p.y)
       const seat = !house && p.definition?.split('@')[0] === 'core:seat'
       const build =
         (seat && this.rimSeat(p.x, p.y)) ||

@@ -39,7 +39,7 @@ const timeText = (minutes: number) =>
 function asResident(student: StudentFrame): ResidentEntry {
   return { locale: student.locale, member: {
     id: student.id, name: student.name, appearance: { look: student.look },
-    at: student.position, verb: student.verb ?? student.status, route: student.route,
+    at: student.position, seatPropId: student.seatPropId ?? null, verb: student.verb ?? student.status, route: student.route,
     thought: student.thought && {
       sim_minutes: student.thought.sequence, text: student.thought.text, line: student.thought.text,
     },

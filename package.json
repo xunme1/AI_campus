@@ -15,7 +15,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "server": "tsx server/index.ts",
-    "test:kernel": "tsx --test server/tests/kernel.test.ts"
+    "test:kernel": "node --import tsx --test server/tests/kernel.test.ts"
   },
   "dependencies": {
     "three": "0.185.1",

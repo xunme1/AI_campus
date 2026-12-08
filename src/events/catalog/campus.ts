@@ -57,6 +57,29 @@ export const campusEvents = [
     status: 'ready',
   }),
 
+  defineEvent<{ slots: number }>({
+    id: 'attend_class',
+    name: '在教学楼上课',
+    category: 'solo',
+    description: '在教学楼找一张空课桌坐下，听课并记笔记。',
+    scope: {
+      kind: 'locales',
+      locales: ['indoor_teaching_building'],
+      props: ['lecture_desk'],
+    },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 6 },
+    interruptible: true,
+    effects: { energyDeltaPerSlot: -2.5, hungerDeltaPerSlot: 2 },
+    visual: {
+      verb: '上课',
+      poseHint: 'write',
+      propAnchor: 'lecture_desk',
+      bubbleTemplate: '把老师刚讲的例题记下来。',
+      visualNotes: '学生坐在各自的课桌前，低头写课堂笔记。',
+    },
+    status: 'ready',
+  }),
+
   defineEvent<{ slots: number; topic?: string; book_title?: string }>({
     id: 'study_in_library',
     name: '在图书馆阅读或自习',

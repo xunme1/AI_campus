@@ -183,6 +183,7 @@ export interface Moment {
   sky?: boolean
   /** 站着时在做的事：道具动作、身体状况的姿势 */
   pose?: PoseKind
+  seated?: boolean
   mood?: Mood
   /** 在说话：开口的时刻和这句台词；liked 是说的正是自己喜欢的话题 */
   talk?: { at: number; text: string; liked: boolean }
@@ -522,7 +523,7 @@ export class Acting {
         // 手上的动作按各自的拍子换；减少动画时停在第一拍
         const beat = BEAT_MS[pose]
         const phase = beat && lively ? Math.floor((m.now + (this.id % 997)) / beat) : 0
-        posedNow = posed(pose, phase)
+        posedNow = posed(pose, phase, m.seated)
         stance = posedNow.stance
         bodyDy = posedNow.bodyDy
         headDy = posedNow.headDy

@@ -270,13 +270,6 @@ export class PropModels {
     return this.all.get(id)?.use
   }
 
-  /** 这一点上的人要垫高多少：躺在床上的人 */
-  liftAt(x: number, y: number) {
-    for (const b of this.all.values())
-      if (b.use.lift && Math.abs(b.use.x - x) < 6 && Math.abs(b.use.y - y) < 6) return b.use.lift
-    return 0
-  }
-
   /** 道具自己的灯：屋里的只在屋顶掀开时照亮地板和墙，室外的和路灯一样 */
   lights(): LightSource[] {
     const out: LightSource[] = []

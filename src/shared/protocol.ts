@@ -140,6 +140,8 @@ export interface RosterMember {
   name: string
   appearance: { look: VillagerLook }
   at: [number, number]
+  /** Occupied prop, or null for a free-standing member. Legacy placements may omit this to interact by coordinate. */
+  seatPropId?: string | null
   verb: string
   /** World-space point to face when stationary. */
   faceToward?: [number, number]
@@ -162,6 +164,8 @@ export interface StudentFrame {
   /** Locale ID and unfolded map coordinates, including inside buildings. */
   locale: string
   position: Point
+  /** The occupied prop in this locale. Inherited by kernel snapshots. */
+  seatPropId?: string
   status: string
   /** Catalog verb for the HD-2D pose. */
   verb?: string

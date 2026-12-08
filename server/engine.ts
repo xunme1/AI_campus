@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { CampusRoutes, type CampusTopology, type Point } from '../src/campusRoutes'
 import { campusEventRegistry, type EventRuntimeContext } from '../src/events'
 import type { CampusWeather, StudentFrame } from '../src/shared/protocol'
+import { settleStudents } from '../src/shared/studentPlaces'
 import { campusStudents } from '../src/shared/students'
 import {
   BASE_MS_PER_TICK, SLOT_MINUTES, TICKS_PER_DAY,
@@ -117,6 +118,7 @@ export class CampusSimulationEngine {
     }
     Object.assign(this.meta, { day, tickInDay: tick, barrierStatus: 'ready', barrierSummary: meta.barrierSummary })
     for (const student of agents) this.startAction(student, fraction)
+    this.settleStudents()
     this.lastCommittedFrame = undefined
     this.anchorAt(fraction)
   }
@@ -166,6 +168,7 @@ export class CampusSimulationEngine {
     student.verb = event.visual.verb
     student.status = student.verb
     if (isTravel(step)) {
+      delete student.seatPropId
       const trip = step.eventId === 'resume_move' ? student.interruptedTrip : undefined
       const from = trip?.fromLocale ?? step.locale
       const target = String(step.args.target_locale)
@@ -177,10 +180,16 @@ export class CampusSimulationEngine {
       student.destination = target
       student.route = legs.map(leg => leg.edge.id)
       student.status = '步行中'
+      student.position = this.positionOf(student, fraction).position
     }
     const bubble = this.actionBubble(student, step)
     if (bubble) this.say(student, bubble)
     event.handlers?.onStart?.(this.context(student, step), step.args)
+  }
+
+  private settleStudents() {
+    settleStudents(this.routes, this.students,
+      student => campusEventRegistry.get(student.schedule[student.activeStepIndex].eventId))
   }
 
   private walkRatio(walk: Walk, fraction: number) {
@@ -242,9 +251,9 @@ export class CampusSimulationEngine {
     for (const student of this.students) this.consumeSlot(student, endTick)
     this.meta.tickInDay = endTick
     this.anchorAt(0)
-    for (const student of this.students) {
-      if (student.schedule[student.activeStepIndex].startTick === endTick) this.startAction(student, 0)
-    }
+    const starting = this.students.filter(student => student.schedule[student.activeStepIndex].startTick === endTick)
+    for (const student of starting) this.startAction(student, 0)
+    if (starting.length) this.settleStudents()
     this.publishSnapshot()
   }
 
@@ -329,8 +338,8 @@ export class CampusSimulationEngine {
       }).finally(() => { this.timerStepPending = false })
     } else if (this.walks.size && this.listeners.size) {
       const students = this.students.map(student => {
-        const { id, name, gender, major, dorm, look, status, verb, destination, route, thought } = student
-        return { id, name, gender, major, dorm, look, status, verb, destination, route, thought,
+        const { id, name, gender, major, dorm, look, status, verb, destination, route, thought, seatPropId } = student
+        return { id, name, gender, major, dorm, look, status, verb, destination, route, thought, seatPropId,
           ...this.positionOf(student, fraction) }
       })
       this.publish({ type: 'frame', frame: this.frame(students) })

@@ -48,7 +48,7 @@ const VERBS: [PoseKind, RegExp][] = [
   ['eat', /吃|点心|干粮|罐头|椰子/],
   ['medic', /包扎|治疗|解毒|诊|接受检查|取药|复苏/],
   ['read', /读|阅|书籍|借还|档案|资料|字帖|公告栏/],
-  ['write', /写|填表|文书|货单|记录|电脑/],
+  ['write', /写|上课|填表|文书|货单|记录|电脑/],
   ['buy', /购买|买|点单|办事/],
   ['play', /演奏|曲目|弹|唱|合成器|掌机/],
   ['water', /浇/],
@@ -108,15 +108,17 @@ const hands = (lx: number, rx: number, y: number): Cells => [
 ]
 
 /** 每类姿势每一拍的样子；phase 是拍子（各类自己的节奏，见 BEAT_MS） */
-export function posed(kind: PoseKind, phase: number): Posed {
+export function posed(kind: PoseKind, phase: number, seated = false): Posed {
   const a = phase % 2 === 1
+  const legs = seated ? SIT_GROUND : STAND
+  const sit = seated ? 2 : 0
   switch (kind) {
     case 'read':
       // 两手捧着一本摊开的书，隔一会儿翻一页
       return {
-        stance: STAND,
-        bodyDy: 0,
-        headDy: 1,
+        stance: legs,
+        bodyDy: sit,
+        headDy: sit + 1,
         front: [
           ...cells(5, 19, [
             'KKKKKKKKKKK',
@@ -131,9 +133,9 @@ export function posed(kind: PoseKind, phase: number): Posed {
     case 'write':
       // 胸前一张纸，笔尖来回动
       return {
-        stance: STAND,
-        bodyDy: 0,
-        headDy: 1,
+        stance: legs,
+        bodyDy: sit,
+        headDy: sit + 1,
         front: [
           ...cells(5, 20, ['KKKKKKKKK', 'KWWWWWWWK', 'KWggWgWWK', 'KWWWWWWWK', 'KKKKKKKKK']),
           ...cells(a ? 9 : 11, 18, ['.n', 'n.', 's.']),
@@ -143,9 +145,9 @@ export function posed(kind: PoseKind, phase: number): Posed {
     case 'eat':
       // 一手端碗，一手拿筷子一口一口往嘴边送；碗里冒热气
       return {
-        stance: STAND,
-        bodyDy: 0,
-        headDy: 0,
+        stance: legs,
+        bodyDy: sit,
+        headDy: sit,
         mouth: a ? 'open' : undefined,
         fx: 'steam',
         fxAt: [10, 18],
@@ -160,9 +162,9 @@ export function posed(kind: PoseKind, phase: number): Posed {
     case 'drink':
       // 端着杯子，每隔一会儿举到嘴边喝一口
       return {
-        stance: STAND,
-        bodyDy: 0,
-        headDy: 0,
+        stance: legs,
+        bodyDy: sit,
+        headDy: sit,
         fx: a ? undefined : 'steam',
         fxAt: [13, 18],
         front: a

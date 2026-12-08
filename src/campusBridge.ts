@@ -1,6 +1,7 @@
 import type { CampusWeather, CampusWorldFrame, StudentFrame } from './shared/protocol'
 import type { ClientToServerMsg, StudentKernelSnapshot, WorldMeta } from './shared/simContracts'
 import { CampusRoutes, type CampusTopology } from './campusRoutes'
+import { roomActivity, settleStudents } from './shared/studentPlaces'
 import { campusProfiles, campusStudents } from './shared/students'
 
 export { campusStudents } from './shared/students'
@@ -47,6 +48,7 @@ export class LocalCampusBridge implements CampusBridge {
   constructor(topology: CampusTopology) {
     this.graph = new CampusRoutes(topology)
     this.students = campusStudents(this.graph)
+    settleStudents(this.graph, this.students)
   }
 
   subscribe(listener: (frame: CampusWorldFrame) => void) {
@@ -85,13 +87,19 @@ export class LocalCampusBridge implements CampusBridge {
         this.advance(now)
         const current = this.students[index]
         const active = this.journeys.get(current.id)
+        if (!active && current.locale === destination.id) {
+          this.publish()
+          return
+        }
         const from = active && this.graph.sample(active.legs, (now - active.started) / MS_PER_WALKING_MINUTE)
         const start = from ?? this.graph.locales.get(current.locale)!.arrival_node
         const legs = this.graph.plan(start, destination.arrival_node)
         if (!legs) throw new Error('找不到通往' + destination.name + '的步行路线')
         this.journeys.set(current.id, { legs, destination: destination.id, started: now })
-        const moving = { ...current, destination: destination.id, status: '步行中', route: legs.map(leg => leg.edge.id) }
+        const moving = { ...current, seatPropId: undefined, destination: destination.id, status: '步行中',
+          verb: '前往', route: legs.map(leg => leg.edge.id) }
         this.students = this.students.map(member => member.id === current.id ? moving : member)
+        this.settleStudents()
         this.advance(now)
         if (this.journeys.size && !this.animation) this.animation = requestAnimationFrame(this.animate)
       }
@@ -101,16 +109,25 @@ export class LocalCampusBridge implements CampusBridge {
 
   private advance(now: number) {
     if (!this.journeys.size) return
+    let arrived = false
     this.students = this.students.map(student => {
       const trip = this.journeys.get(student.id)
       if (!trip) return student
       const sample = this.graph.sample(trip.legs, (now - trip.started) / MS_PER_WALKING_MINUTE)
       if (sample) return { ...student, locale: sample.locale, position: sample.position }
       this.journeys.delete(student.id)
+      arrived = true
       const arrival = this.graph.nodes.get(this.graph.locales.get(trip.destination)!.arrival_node)!
       return { ...student, locale: trip.destination, position: [arrival.x, arrival.y],
-        destination: undefined, status: '已抵达', route: [] }
+        destination: undefined, status: '已抵达', verb: roomActivity(trip.destination)?.visual.verb, route: [] }
     })
+    if (arrived) this.settleStudents()
+  }
+
+  private settleStudents() {
+    // Previous published frames keep their seat claims and positions.
+    this.students = this.students.map(student => ({ ...student }))
+    settleStudents(this.graph, this.students)
   }
 
   private animate = (now: number) => {

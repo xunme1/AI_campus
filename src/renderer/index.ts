@@ -4,11 +4,12 @@ import { lookKey } from 'town-shared/portraits'
 import { el } from 'town-shared/svg'
 import { ThoughtBubbles } from './bubbles'
 import { MapCamera } from './camera'
-import { OUTDOOR_SPACE, roomPoint } from './grid'
+import { overlaps, placeName, type Rect } from './placement'
+import { OUTDOOR_SPACE, PIXEL, roomPoint } from './grid'
 import { DEFAULT_PITCH, PITCH_MAX } from './hd2d/layout'
 import type { PropPlacement } from './hd2d/props'
 import type { HdScene } from './hd2d/scene'
-import { VILLAGER_HEIGHT, villagerPortrait } from './hd2d/villagerSprite'
+import { OY, VILLAGER_HALF, VILLAGER_HEIGHT, VILLAGER_SCALE, villagerPortrait } from './hd2d/villagerSprite'
 import { groundOf } from './pixel/terrain'
 import { RoomCovers, RoomPeek } from './rooms'
 import { village } from './themes/village'
@@ -185,7 +186,8 @@ export class TownMap {
     }
     hd.setVillagers(this.entries.map(({ member }) => ({
       id: member.id, look: lookKey(member.appearance.look), x: member.at[0], y: member.at[1],
-      visible: !this.rooms.covered(member.at),
+      seatPropId: member.seatPropId ?? undefined, visible: !this.rooms.covered(member.at),
+      useNearbyProp: member.seatPropId === undefined,
       ...(import.meta.env.DEV ? { faceToward: member.faceToward, snap } : {}),
       cue: { indoors: this.spaceAt(member.at) !== OUTDOOR_SPACE, verb: member.verb },
     })), fresh)
@@ -194,23 +196,53 @@ export class TownMap {
   private positionStudents() {
     const hd = this.hd
     if (!hd) return
+    const scaleY = hd.verticalScale
+    const [vx, vy, vw, vh] = this.camera.getViewBox()
+    const view = { x: vx, y: vy * scaleY, width: vw, height: vh * scaleY }
+    // All collision bounds use the same upright units as the glyphs. Allow for the fixed CSS
+    // text stroke and a pixel gap even when the camera is zoomed out.
+    const pad = 3 * vw / Math.max(1, this.container.clientWidth)
+    const blocked: Rect[] = []
+    const visible = []
     for (const { member } of this.entries) {
       const id = member.id
       const mark = this.studentMarks.get(id)
       if (!mark) continue
-      const visible = !this.rooms.covered(member.at)
-      mark.style.display = visible ? '' : 'none'
-      if (!visible) {
+      const covered = this.rooms.covered(member.at)
+      mark.style.display = covered ? 'none' : ''
+      if (covered) {
         this.bubbles.dropBubble(id)
         continue
       }
       const drawn = this.getDrawnPos(id)
       if (!drawn) continue
       const [x, y] = this.camera.project(drawn)
-      const rise = (VILLAGER_HEIGHT + hd.villagerCrown(id)) / hd.verticalScale
-      mark.setAttribute('transform', `translate(${x} ${y}) scale(1 ${1 / hd.verticalScale})`)
+      const extra = Math.max(OY * PIXEL * VILLAGER_SCALE, hd.villagerCrown(id))
+      const height = VILLAGER_HEIGHT + extra
+      const feet = y * scaleY
+      const half = member.verb.includes('睡') ? VILLAGER_HEIGHT / 2 : VILLAGER_HALF + PIXEL
+      const body = { x: x - half, y: feet - height, width: 2 * half, height }
+      blocked.push(body)
+      mark.setAttribute('transform', `translate(${x} ${y}) scale(1 ${1 / scaleY})`)
       mark.classList.toggle('is-selected', id === this.selected)
-      this.bubbles.syncThoughtBubble(member, x, y - rise)
+      this.bubbles.syncThoughtBubble(member, x, y - height / scaleY)
+      visible.push({ id, x, y, feet, extra, mark, body, text: mark.lastElementChild as SVGTextElement })
+    }
+    visible.sort((a, b) => Number(a.id === this.selected) - Number(b.id === this.selected) ||
+      a.y - b.y || a.id.localeCompare(b.id))
+    // getBBox measures the local glyphs, independent of the previous label translation.
+    const labels = visible.map(student => ({ ...student, glyph: student.text.getBBox() }))
+    let next: SVGGElement | null = null
+    for (const { mark, x, feet, extra, text, glyph, body } of labels.reverse()) {
+      const preferred = {
+        x: x + glyph.x - pad, y: feet + glyph.y - extra - pad,
+        width: glyph.width + 2 * pad, height: glyph.height + 2 * pad,
+      }
+      const box = placeName(preferred, blocked, overlaps(body, view) ? view : undefined)
+      blocked.push(box)
+      text.setAttribute('transform', `translate(${box.x - preferred.x} ${box.y - preferred.y - extra})`)
+      if (mark.nextElementSibling !== next) this.people.insertBefore(mark, next)
+      next = mark
     }
   }
 
