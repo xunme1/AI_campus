@@ -1,4 +1,12 @@
+<div align="center">
+
 # 镜湖校园 · Campus Town
+
+[![English](https://img.shields.io/static/v1?label=Lang&message=English&color=2563eb&style=for-the-badge)](./README.md)&nbsp;&nbsp;[![简体中文](https://img.shields.io/static/v1?label=%E8%AF%AD%E8%A8%80&message=%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87&color=6b7280&style=for-the-badge)](./README.zh-CN.md)
+
+**English** · [简体中文](./README.zh-CN.md)
+
+</div>
 
 A standalone HD-2D university sandbox. Six students share a walkable campus with private dorm rooms, a classroom, a library, a dining hall, a café, a running track and a lakeshore. The Three.js scene and camera run in the browser. An optional deterministic Node.js kernel plans and simulates the six students. The viewer also works as a standalone offline demo.
 
