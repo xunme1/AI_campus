@@ -139,6 +139,8 @@ export interface RosterMember {
   appearance: { look: VillagerLook }
   at: [number, number]
   verb: string
+  /** World-space point to face when stationary. */
+  faceToward?: [number, number]
   route?: readonly string[]
   thought?: { sim_minutes: number; text: string; line: string }
 }

@@ -107,10 +107,10 @@ export class EventRegistry {
     if (!matchesLocale(def.scope, ctx.locale)) {
       return { ok: false, reason: `事件「${def.name}」不能在当前地点（${ctx.locale}）触发` }
     }
+    if (def.scope.requireOtherAgent && ctx.nearbyAgentIds.length === 0) {
+      return { ok: false, reason: `事件「${def.name}」需要当前地点有其他可交互角色` }
+    }
     if (def.scope.kind === 'locales') {
-      if (def.scope.requireOtherAgent && ctx.nearbyAgentIds.length === 0) {
-        return { ok: false, reason: `事件「${def.name}」需要当前地点有其他可交互角色` }
-      }
       if (def.scope.props && def.scope.props.length > 0 && ctx.availablePropIds.length > 0) {
         const hasProp = def.scope.props.some((required) =>
           ctx.availablePropIds.some((id) => id === required || id.includes(required))
@@ -186,41 +186,44 @@ export class EventRegistry {
 
   /** 将当前环境下所有合法事件一键导出为标准 OpenAI Function Calling tools 数组 */
   toOpenAITools(ctx: EventCheckContext): OpenAIFunctionTool[] {
-    return this.getAvailableEvents(ctx).map((def) => {
-      const properties: Record<string, unknown> = {}
-      const required: string[] = []
+    return this.getAvailableEvents(ctx).map((def) => this.toOpenAITool(def))
+  }
 
-      // bounded 类型自动补齐标准 slots 参数，无需在每个事件里手写重复定义
-      if (def.timing.kind === 'bounded') {
-        properties.slots = {
-          type: 'integer',
-          description: `计划占用的时间片数量（范围 ${def.timing.minSlots}～${def.timing.maxSlots} 帧）`,
-          minimum: def.timing.minSlots,
-          maximum: def.timing.maxSlots,
-        }
-        required.push('slots')
+  /** 为单个事件生成相同的函数定义，包含 bounded 的隐式 slots 参数。 */
+  toOpenAITool(def: EventDefinition<any>): OpenAIFunctionTool {
+    const properties: Record<string, unknown> = {}
+    const required: string[] = []
+
+    // bounded 类型自动补齐标准 slots 参数，无需在每个事件里手写重复定义
+    if (def.timing.kind === 'bounded') {
+      properties.slots = {
+        type: 'integer',
+        description: `计划占用的时间片数量（范围 ${def.timing.minSlots}～${def.timing.maxSlots} 帧）`,
+        minimum: def.timing.minSlots,
+        maximum: def.timing.maxSlots,
       }
+      required.push('slots')
+    }
 
-      for (const [key, spec] of Object.entries(def.parameters ?? {})) {
-        properties[key] = paramToJsonSchema(spec)
-        if (spec.required && !required.includes(key)) {
-          required.push(key)
-        }
+    for (const [key, spec] of Object.entries(def.parameters ?? {})) {
+      properties[key] = paramToJsonSchema(spec)
+      if (spec.required && !required.includes(key)) {
+        required.push(key)
       }
+    }
 
-      return {
-        type: 'function',
-        function: {
-          name: def.id,
-          description: `${def.name}：${def.description} ${buildTimingHint(def)}`,
-          parameters: {
-            type: 'object',
-            properties,
-            required,
-            additionalProperties: false,
-          },
+    return {
+      type: 'function',
+      function: {
+        name: def.id,
+        description: `${def.name}：${def.description} ${buildTimingHint(def)}`,
+        parameters: {
+          type: 'object',
+          properties,
+          required,
+          additionalProperties: false,
         },
-      }
-    })
+      },
+    }
   }
 }

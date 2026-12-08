@@ -25,7 +25,7 @@ export function studentPortrait(look: VillagerLook) {
   return villagerPortrait(lookKey(look))
 }
 
-function campusProps(doc: MapDocument): PropPlacement[] {
+export function campusProps(doc: MapDocument): PropPlacement[] {
   const definitions = new Map(doc.topology.props.map((prop) => [prop.id, prop.definition]))
   const spaces = new Map(doc.layout.spaces.map((space) => [space.id, space.unfold]))
   return doc.layout.props.map((prop) => {
@@ -175,7 +175,7 @@ export class TownMap {
     this.peek.point(this.houseAt(this.camera.project(ground)) ?? null, moving)
   }
 
-  private refresh(fresh = false) {
+  private refresh(fresh = false, snap = false) {
     const hd = this.hd
     if (!hd) return
     const focus = this.entries.find((e) => e.member.id === this.selected)?.member.at
@@ -186,6 +186,7 @@ export class TownMap {
     hd.setVillagers(this.entries.map(({ member }) => ({
       id: member.id, look: lookKey(member.appearance.look), x: member.at[0], y: member.at[1],
       visible: !this.rooms.covered(member.at),
+      ...(import.meta.env.DEV ? { faceToward: member.faceToward, snap } : {}),
       cue: { indoors: this.spaceAt(member.at) !== OUTDOOR_SPACE, verb: member.verb },
     })), fresh)
   }
@@ -213,7 +214,7 @@ export class TownMap {
     }
   }
 
-  update(entries: ReadonlyArray<ResidentEntry>) {
+  update(entries: ReadonlyArray<ResidentEntry>, snap = false) {
     this.entries = entries
     const ids = new Set(entries.map(({ member }) => member.id))
     for (const [id, mark] of this.studentMarks) {
@@ -224,6 +225,7 @@ export class TownMap {
       if (this.watched === id) this.stopWatching(true)
     }
     for (const { member } of entries) {
+      if (import.meta.env.DEV && !member.thought) this.bubbles.dropBubble(member.id)
       let mark = this.studentMarks.get(member.id)
       if (!mark) {
         mark = el('g', { 'data-vid': member.id })
@@ -235,7 +237,7 @@ export class TownMap {
       const label = mark.lastElementChild!
       if (label.textContent !== member.name) label.textContent = member.name
     }
-    this.refresh(true)
+    this.refresh(true, snap)
   }
 
   getDrawnPos(id: string): Point | undefined {

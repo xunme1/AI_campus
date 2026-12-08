@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite'
+import { eventStudioApi } from './scripts/dev-event-api.mjs'
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
-  plugins: [{
+  plugins: [eventStudioApi(), {
     name: 'campus-attribution',
     apply: 'build',
     async generateBundle() {

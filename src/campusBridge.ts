@@ -74,6 +74,16 @@ const profiles: Profile[] = [
 const MS_PER_WALKING_MINUTE = 800
 const FRAME_INTERVAL_MS = 100
 
+export function campusStudents(graph: CampusRoutes): StudentFrame[] {
+  return profiles.map((profile, i) => {
+    const ordinal = String(i + 1).padStart(2, '0')
+    const dorm = 'home_' + ordinal
+    const entry = graph.nodes.get(graph.locales.get(dorm)!.arrival_node)!
+    return { id: 'student_' + ordinal, name: profile.name, gender: profile.gender, major: profile.major,
+      look: profile.look, dorm, locale: dorm, position: [entry.x, entry.y], status: '自由活动', route: [] }
+  })
+}
+
 interface Journey {
   legs: NonNullable<ReturnType<CampusRoutes['plan']>>
   destination: string
@@ -93,13 +103,7 @@ export class LocalCampusBridge implements CampusBridge {
 
   constructor(topology: CampusTopology) {
     this.graph = new CampusRoutes(topology)
-    this.students = profiles.map((profile, i) => {
-      const ordinal = String(i + 1).padStart(2, '0')
-      const dorm = 'home_' + ordinal
-      const entry = this.graph.nodes.get(this.graph.locales.get(dorm)!.arrival_node)!
-      return { id: 'student_' + ordinal, name: profile.name, gender: profile.gender, major: profile.major,
-        look: profile.look, dorm, locale: dorm, position: [entry.x, entry.y], status: '自由活动', route: [] }
-    })
+    this.students = campusStudents(this.graph)
   }
 
   subscribe(listener: (frame: CampusWorldFrame) => void) {

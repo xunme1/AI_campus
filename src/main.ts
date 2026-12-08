@@ -6,6 +6,18 @@ import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type Stude
 import type { CampusTopology } from './campusRoutes'
 import './sandbox.css'
 
+if (import.meta.env.DEV) {
+  const studioLink = document.createElement('a')
+  studioLink.href = '/event-studio.html'
+  studioLink.textContent = '事件工坊 · DEV'
+  studioLink.style.cssText = [
+    'pointer-events:auto', 'white-space:nowrap', 'text-decoration:none', 'font-size:11px',
+    'font-weight:650', 'color:#305541', 'background:#e7eddc', 'border:1px solid #c4d2b8',
+    'border-radius:99px', 'padding:6px 10px',
+  ].join(';')
+  document.querySelector('.campus-title')?.append(studioLink)
+}
+
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id)
   if (!found) throw new Error('缺少界面元素 ' + id)

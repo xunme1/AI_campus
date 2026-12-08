@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#244b3c" />
+    <title>事件工坊 · 镜湖校园</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header class="studio-bar">
+      <div class="studio-brand">
+        <span class="brand-mark" data-icon="studio"></span>
+        <h1>事件工坊</h1><span class="dev-tag" aria-label="开发模式">DEV</span>
+      </div>
+      <nav aria-label="工坊操作">
+        <a class="back-link" href="/"><span data-icon="back"></span>返回校园</a>
+        <button id="new-event" class="new-event" type="button" disabled><span data-icon="plus"></span>新建事件</button>
+      </nav>
+    </header>
+    <main class="studio-layout">
+      <aside class="workbench" aria-label="事件目录与注册编辑器">
+        <section class="catalog" aria-labelledby="catalog-title">
+          <div class="catalog-heading">
+            <span class="catalog-emblem" data-icon="layers"></span>
+            <h2 id="catalog-title">事件目录</h2>
+            <span id="catalog-count" class="catalog-count"></span>
+          </div>
+          <div class="filter-row" id="catalog-filters" role="group" aria-label="筛选事件"></div>
+          <div id="catalog-list" class="catalog-list" role="group" aria-label="已注册事件"></div>
+        </section>
+        <section id="event-editor" class="event-editor" aria-label="事件注册编辑器"></section>
+      </aside>
+      <section class="stage" id="studio-stage" aria-label="HD-2D 校园实时预览">
+        <div class="boot-message" role="status">正在展开镜湖校园…</div>
+      </section>
+    </main>
+    <div id="studio-toast" class="studio-toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="/src/dev/eventStudio.ts"></script>
+  </body>
+</html>

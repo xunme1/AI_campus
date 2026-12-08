@@ -24,7 +24,7 @@ export type EventTiming =
  * 环境作用域：决定智能体身处何地时，系统才会把该事件暴露到 Function Calling 列表中
  */
 export type EventScope =
-  | { kind: 'global' }
+  | { kind: 'global'; requireOtherAgent?: boolean }
   | {
       kind: 'locales'
       /** 允许触发的地点 ID 列表（对齐 public/campus_topology.json，支持前缀如 'home_'） */

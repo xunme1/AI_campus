@@ -61,6 +61,8 @@ export interface VillagerPlacement {
   /** 为避开家具和墙而做的显示偏移，不进入名册位置与行走时间轴。 */
   offset?: [number, number]
   visible: boolean
+  /** Instantly place this resident and discard buffered movement. */
+  snap?: boolean
   /** 玩家正在操控的人：不缓冲，按本地预测画（见 LiveMotion） */
   live?: boolean
   /** 站着时转身朝向这一点（被玩家邀请、正和玩家聊天的人朝向玩家，聊天的人朝向对方） */
@@ -289,8 +291,9 @@ export class Villagers {
         v.path = [{ t: this.latest, x: v.at[0], y: v.at[1] }]
       }
       const end = v.path[v.path.length - 1]
-      if (end.x === p.x && end.y === p.y) continue
-      if (!p.visible || Math.hypot(p.x - end.x, p.y - end.y) > JUMP) {
+      const snap = import.meta.env.DEV && p.snap
+      if (end.x === p.x && end.y === p.y && !(snap && v.path.length > 1)) continue
+      if (snap || !p.visible || Math.hypot(p.x - end.x, p.y - end.y) > JUMP) {
         // 看不见的人、进出门换地点的人直接放到新位置
         changed = true
         v.path = [{ t: this.latest, x: p.x, y: p.y }]

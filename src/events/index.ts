@@ -1,3 +1,4 @@
+import { customEvents } from './catalog/custom'
 import { EventRegistry } from './registry'
 import { basicEvents } from './catalog/basic'
 import { campusEvents } from './catalog/campus'
@@ -9,10 +10,11 @@ export function createCampusEventRegistry(): EventRegistry {
     .registerAll(basicEvents)
     .registerAll(campusEvents)
     .registerAll(socialEvents)
+    .registerAll(customEvents)
 }
 
 export const campusEventRegistry = createCampusEventRegistry()
 
 export * from './types'
 export * from './registry'
-export { basicEvents, campusEvents, socialEvents }
+export { basicEvents, campusEvents, socialEvents, customEvents }
