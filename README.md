@@ -1,21 +1,28 @@
 # 镜湖校园 · Campus Town
 
-A standalone HD-2D university sandbox. Six students share a walkable campus with private dorm rooms, a classroom, a library, a dining hall, a café, a running track and a lakeshore. The Three.js scene, student simulation and camera run in the browser. Serve the two generated JSON files alongside the client.
+A standalone HD-2D university sandbox. Six students share a walkable campus with private dorm rooms, a classroom, a library, a dining hall, a café, a running track and a lakeshore. The Three.js scene and camera run in the browser. An optional deterministic Node.js kernel plans and simulates the six students. The viewer also works as a standalone offline demo.
 
 ## Run locally
 
-Use Node.js 22.18 or newer and pnpm. In this directory, run
+Use Node.js 24 and pnpm. In this directory, install dependencies with `pnpm install --frozen-lockfile`. Start the kernel and viewer in separate terminals.
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm run server
+```
+
+```sh
 pnpm dev
 ```
 
-Open the local URL printed by Vite in a browser with WebGL 2. For production, run `pnpm build` and serve `dist/` at the web root. Use `pnpm preview` to inspect that build locally. `pnpm typecheck` runs TypeScript independently.
+Open the URL printed by Vite in a browser with WebGL 2. The viewer connects to `ws://127.0.0.1:8789` and falls back to the offline demo if the connection is unavailable. Set `PORT` to change the server port and use `?ws=ws://127.0.0.1:PORT` on the viewer URL. `GET /health` reports the kernel clock and planning status.
+
+Day 1 starts at 07:30 (tick 45). To start at midnight or 07:00, run `START_TICK=0 pnpm run server` or `START_TICK=42 pnpm run server`. Playback begins when the first viewer connects. The campus handbook controls the shared clock, speed and weather. Select a student to see needs, upcoming steps and recent actions. Use **测试打断重排** during a walk to see the remaining route resume.
+
+Run `pnpm test:kernel` for the kernel suite, `pnpm typecheck` for both client and server, and `pnpm build` for the static viewer. Serve `dist/` at the web root or inspect it with `pnpm preview`.
 
 ## Explore
 
-Drag with the left mouse button to pan, scroll to zoom, and drag with the right button to rotate or tilt. Hover over a roof to see the furnished room. Select a student to follow them, choose a destination and press **移动前往**. **测试气泡** shows a message over the selected student. The time slider and weather selector change the scene lighting and atmosphere.
+Drag with the left mouse button to pan, scroll to zoom, and drag with the right button to rotate or tilt. Hover over a roof to see the furnished room. Select a student to follow them, choose a destination and press **移动前往**. **测试气泡** shows a message over the selected student. The offline demo also has a time slider for exploring the lighting.
 
 ## Map and walking times
 
@@ -32,13 +39,13 @@ node scripts/build-campus-map.mjs
 
 Run the validator from its upstream working directory so it can read its own `config/application.json`. It prints `{"ok":true}` for this map.
 
-## Connect an agent simulation
+## Kernel and transport
 
-`src/campusBridge.ts` defines the transport boundary. The local bridge starts the six students in their respective dorms. One graph minute takes 0.8 real seconds in the preview. `src/campusRoutes.ts` samples the graph polylines in either direction and can replan from a position between two nodes.
+A day has 144 ten-minute ticks. Each step occupies a half-open interval ending at or before tick 144. The kernel validates all six schedules before running the day, using the shared event registry and the topology’s `slots_10min` matrix. The planner receives structured errors on retry. After the attempt limit, the validator repairs the schedule and validates it again.
 
-For a WebSocket integration, supply a `CampusBridge` in place of `LocalCampusBridge` at the composition point in `src/main.ts`. Its `subscribe` method delivers a full `CampusWorldFrame` with an increasing tick number, campus minutes, weather and the student array. Each `StudentFrame` includes an ID, look, locale, unfolded position and planned edge IDs. The viewer maps those frames to the render roster. A backend with five- or ten-minute decision ticks can use the route sampler in its adapter to publish intermediate positions during each walk.
+`src/shared/simContracts.ts` defines the planner interface, schedule, world metadata and wire messages. To supply another planner, pass a `PlannerPort` to `CampusSimulationEngine.create({ planner })`. The default planner runs locally with deterministic student routines.
 
-`dispatch` accepts time, weather, movement and speech commands from the controls. The function returned by `subscribe` detaches a listener, and `dispose` releases the transport. A WebSocket implementation can live entirely on the bridge side of this interface.
+`src/wsCampusBridge.ts` delivers full snapshots at clock or command boundaries and smaller display frames during walks. Frame sequence numbers order transport updates. Only `WorldMeta.tickInDay` advances the simulation clock. Both bridges use `src/campusRoutes.ts` to support the same campus geometry.
 
 ## Attribution and license
 

@@ -4,6 +4,9 @@ import {
 import type { CampusWeather } from './shared/protocol'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
 import type { CampusTopology } from './campusRoutes'
+import { WebSocketCampusBridge } from './wsCampusBridge'
+import { BASE_MS_PER_TICK, SLOT_MINUTES, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
+import { campusEventRegistry } from './events'
 import './sandbox.css'
 
 if (import.meta.env.DEV) {
@@ -36,11 +39,65 @@ const timeText = (minutes: number) =>
 function asResident(student: StudentFrame): ResidentEntry {
   return { locale: student.locale, member: {
     id: student.id, name: student.name, appearance: { look: student.look },
-    at: student.position, verb: student.status, route: student.route,
+    at: student.position, verb: student.verb ?? student.status, route: student.route,
     thought: student.thought && {
       sim_minutes: student.thought.sequence, text: student.thought.text, line: student.thought.text,
     },
   } }
+}
+
+function timelineEntry(clock: string, description: string) {
+  const li = document.createElement('li')
+  const time = document.createElement('span')
+  time.className = 'timestamp'
+  time.textContent = clock
+  const text = document.createElement('span')
+  text.textContent = description
+  li.append(time, text)
+  return li
+}
+
+function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined, locales: Map<string, string>) {
+  const badge = element('connection-mode')
+  badge.textContent = meta ? `内核在线 · ${meta.slotMinutes}分/帧` : '离线演示'
+  badge.classList.toggle('online', !!meta)
+  element('local-clock').hidden = !!meta
+  element('kernel-playback').hidden = !meta
+  element('kernel-inspector').hidden = !meta || !student
+  if (!meta) return
+  const clock = (tick: number) => timeText(tick * meta.slotMinutes)
+  element('kernel-clock').textContent = `第 ${meta.day} 天 · ${clock(meta.tickInDay)}`
+  const planning = meta.barrierStatus === 'planning'
+  element('kernel-tick').textContent = planning ? '校验日程中…' : `帧 ${meta.tickInDay}/${meta.ticksPerDay}`
+  const play = element<HTMLButtonElement>('play-pause')
+  play.textContent = meta.running ? '⏸ 暂停' : '▶ 播放'
+  play.disabled = planning && !meta.running
+  element<HTMLButtonElement>('step-once').disabled = planning || meta.running
+  element<HTMLSelectElement>('kernel-speed').value = String(BASE_MS_PER_TICK / meta.msPerTick)
+  if (!student) return
+  element<HTMLButtonElement>('interrupt').disabled = planning
+  for (const stat of ['energy', 'hunger'] as const) {
+    element<HTMLMeterElement>(stat).value = student[stat]
+    element(stat + '-value').textContent = String(Math.round(student[stat]))
+  }
+  const start = Math.max(0, student.activeStepIndex)
+  const active = student.schedule[student.activeStepIndex]
+  element('step-progress').textContent = active ? `${meta.tickInDay - active.startTick}/${active.slots} 帧` : ''
+  const steps = student.schedule.slice(start, start + 4).map((step, i) => {
+    const walking = step.eventId === 'move_to' || step.eventId === 'resume_move'
+    const place = walking ? String(step.args.target_locale) : step.locale
+    const verb = step.eventId === 'resume_move' ? '继续前往' : campusEventRegistry.get(step.eventId)?.visual.verb ?? step.eventId
+    const li = timelineEntry(`${clock(step.startTick)}–${clock(step.endTick)}`, `${verb} · ${locales.get(place) ?? place}`)
+    if (i === 0 && active) li.setAttribute('aria-current', 'step')
+    return li
+  })
+  element('schedule').replaceChildren(...steps)
+  const history = student.actionHistory.slice(-4).reverse().map(entry => {
+    const day = entry.day === meta.day ? '' : `第${entry.day}天 `
+    return timelineEntry(day + clock(entry.tick), entry.text)
+  })
+  element('history').replaceChildren(...history)
+  element('history-empty').hidden = history.length > 0
 }
 
 function connectViewer(
@@ -67,6 +124,12 @@ function connectViewer(
   let profileKey = ''
   let followed: string | null = null
   let lastDetails = ''
+  let meta: WorldMeta | undefined
+  let kernelStudents: readonly StudentKernelSnapshot[] = []
+
+  function showInspector() {
+    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales)
+  }
 
   for (const locale of topology.locales) destination.add(new Option(locale.name, locale.id))
   destination.value = 'outdoor_plaza_01'
@@ -100,6 +163,7 @@ function connectViewer(
     selected = id
     follow(id)
     showDetails()
+    showInspector()
   }
 
   function showDetails() {
@@ -151,11 +215,12 @@ function connectViewer(
     if (!students.some(s => s.id === selected)) {
       selected = students[0]?.id ?? ''
       map.setSelected(selected || null)
+      showInspector()
     }
     lastDetails = ''
   }
 
-  const unsubscribe = bridge.subscribe(next => {
+  function drawFrame(next: CampusWorldFrame) {
     if (frame && next.tick <= frame.tick) return
     if (frame?.minutes !== next.minutes || frame.weather !== next.weather) {
       map.setScenery(next.minutes, next.weather)
@@ -172,7 +237,54 @@ function connectViewer(
     map.update(next.students.map(asResident))
     showProfiles(next.students)
     showDetails()
-  })
+  }
+
+  let unsubscribe: () => void
+  function bindSource(source: CampusBridge) {
+    bridge = source
+    frame = undefined
+    meta = undefined
+    kernelStudents = []
+    showInspector()
+    const offFrames = source.subscribe(drawFrame)
+    const offMeta = source.subscribeMeta?.((next, students) => {
+      meta = next
+      kernelStudents = students
+      showInspector()
+    })
+    unsubscribe = () => {
+      offFrames()
+      offMeta?.()
+    }
+  }
+  bindSource(bridge)
+  const message = element('kernel-message')
+  if (bridge instanceof WebSocketCampusBridge) {
+    const remote = bridge
+    remote.onCommandError = text => {
+      message.textContent = text
+      message.hidden = false
+    }
+    remote.onDisconnect = () => {
+      unsubscribe()
+      remote.dispose()
+      message.hidden = true
+      bindSource(new LocalCampusBridge(topology))
+      notice.textContent = '校园内核已断开，已切换到离线演示。'
+    }
+  }
+  element('play-pause').addEventListener('click', () =>
+    bridge.dispatchKernel?.({ type: meta?.running ? 'pause' : 'play' }), options)
+  element('step-once').addEventListener('click', () => bridge.dispatchKernel?.({ type: 'step_once' }), options)
+  const speed = element<HTMLSelectElement>('kernel-speed')
+  speed.addEventListener('change', () =>
+    bridge.dispatchKernel?.({ type: 'set_speed', speed: Number(speed.value) as 1 | 2 | 5 }), options)
+  element('interrupt').addEventListener('click', () => {
+    if (!selected) return
+    message.hidden = true
+    if (followed !== selected) follow(selected)
+    bridge.dispatchKernel?.({ type: 'interrupt_agent', agentId: selected, reason: '手册测试打断' })
+  }, options)
   toggle.addEventListener('click', () => setExpanded(guideBody.hidden), options)
   compact.addEventListener('change', () => setExpanded(!compact.matches), options)
   setExpanded(!compact.matches)
@@ -199,9 +311,10 @@ function connectViewer(
   destination.addEventListener('change', showDetails, options)
   move.addEventListener('click', () => {
     if (!selected) return
+    message.hidden = true
     if (followed !== selected) follow(selected)
     bridge.dispatch({ type: 'move', student: selected, destination: destination.value })
-    notice.textContent = '已前往' + locales.get(destination.value)
+    notice.textContent = '请求前往' + locales.get(destination.value)
   }, options)
   speak.addEventListener('click', () => {
     if (!selected) return
@@ -227,12 +340,18 @@ async function start() {
     throw new Error('地图与步行路线版本不匹配，请重新生成校园地图。')
   }
   const map = createTownMap(doc, element('map'))
+  const address = new URLSearchParams(location.search).get('ws') ?? 'ws://127.0.0.1:8789'
+  const connection = WebSocketCampusBridge.connect(address).catch(() => undefined)
   try {
-    await map.ready
-    const stop = connectViewer(map, new LocalCampusBridge(topology), topology)
+    const [remote] = await Promise.all([connection, map.ready])
+    const bridge = remote?.connected ? remote : new LocalCampusBridge(topology)
+    element('step-once').textContent = `单步 +${SLOT_MINUTES}分`
+    const stop = connectViewer(map, bridge, topology)
     window.addEventListener('pagehide', event => { if (!event.persisted) stop() })
     import.meta.hot?.dispose(stop)
   } catch (error) {
+    const remote = await connection
+    remote?.dispose()
     map.dispose()
     throw error
   }

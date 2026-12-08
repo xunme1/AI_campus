@@ -1,8 +1,9 @@
 import { defineEvent } from '../registry'
+import { TICKS_PER_DAY } from '../../shared/simContracts'
 
 /** 双人偶遇与多人邀约/派对事件模板 */
 export const socialEvents = [
-  defineEvent<{ target_id: string; opening_line: string; max_slots: number }>({
+  defineEvent<{ slots: number; target_id: string; opening_line: string; max_slots: number }>({
     id: 'initiate_chat',
     name: '向在场同学搭话',
     category: 'social',
@@ -38,6 +39,9 @@ export const socialEvents = [
       visualNotes: '双方小人走到相距约 1.5 米处彼此面朝对方站立，轮流张嘴说话并交替弹出对话气泡，听话的一方偶尔点头。',
     },
     validateArgs: (ctx, args) => {
+      if (args.slots > args.max_slots) {
+        return { ok: false, reason: '聊天帧数 slots 不能超过约定的 max_slots' }
+      }
       if (!ctx.nearbyAgentIds.includes(args.target_id)) {
         return { ok: false, reason: `目标 ${args.target_id} 不在当前地点，无法当面搭话` }
       }
@@ -70,7 +74,7 @@ export const socialEvents = [
       },
       title: { type: 'string', required: true, description: '活动主题（如：咖啡厅秋日读书派对）' },
       locale: { type: 'string', required: true, description: '约定举办地点 ID' },
-      start_tick: { type: 'integer', required: true, minimum: 0, description: '开始时间帧索引' },
+      start_tick: { type: 'integer', required: true, minimum: 0, maximum: TICKS_PER_DAY - 1, description: '当天开始时间帧索引' },
       duration_slots: { type: 'integer', required: true, minimum: 2, maximum: 24, description: '活动持续帧数' },
       invite_ids: {
         type: 'array',

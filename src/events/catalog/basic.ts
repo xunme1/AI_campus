@@ -38,7 +38,7 @@ export const basicEvents = [
       computeSlots: (ctx, args) => {
         const dest = String(args.target_locale ?? '')
         if (!dest || dest === ctx.locale) return 0
-        return ctx.travelSlots ? (ctx.travelSlots(ctx.locale, dest) ?? 2) : 2
+        return ctx.travelSlots?.(ctx.locale, dest) ?? 0
       },
     },
     interruptible: true,
@@ -56,7 +56,7 @@ export const basicEvents = [
     visual: {
       verb: '前往',
       poseHint: 'stand',
-      bubbleTemplate: (_ctx, args) => `去 ${String(args.target_locale)} 看看`,
+      bubbleTemplate: (ctx, args) => `出发，去${ctx.localeName?.(String(args.target_locale)) ?? args.target_locale}！`,
       visualNotes: '小人走出当前建筑房门，沿 CampusRoutes 最短路径平滑步行（8帧走路动画）直至进入目标地点入口。',
     },
     validateArgs: (ctx, args) => {
@@ -78,8 +78,7 @@ export const basicEvents = [
       kind: 'dynamic',
       description: '按中断时记录的剩余时间片数计算',
       computeSlots: (_ctx, args) => {
-        const n = Number(args.remaining_slots)
-        return Number.isInteger(n) && n >= 1 ? n : 1
+        return typeof args.remaining_slots === 'number' ? args.remaining_slots : 0
       },
     },
     interruptible: true,

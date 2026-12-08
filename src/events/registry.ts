@@ -46,6 +46,15 @@ function paramToJsonSchema(spec: EventParamSpec): Record<string, unknown> {
   return schema
 }
 
+function matchesType(value: unknown, type: EventParamSpec['type']): boolean {
+  switch (type) {
+    case 'integer': return Number.isSafeInteger(value)
+    case 'number': return typeof value === 'number' && Number.isFinite(value)
+    case 'array': return Array.isArray(value)
+    default: return typeof value === type
+  }
+}
+
 /**
  * 镜湖校园统一事件注册中心：
  * 1. 所有事件在此集中登记，启动时校验定义完整性；
@@ -142,13 +151,26 @@ export class EventRegistry {
     const avail = this.checkAvailability(def, ctx)
     if (!avail.ok) return avail
 
-    // 校验必填参数
+    // 与导出的工具参数类型、枚举和数值区间保持一致。
     for (const [key, spec] of Object.entries(def.parameters ?? {})) {
       const value = args[key]
       if (spec.required && (value === undefined || value === null || value === '')) {
         return { ok: false, reason: `事件「${def.name}」缺少必填参数 ${key}` }
       }
-      if (value !== undefined && spec.enum && !spec.enum.includes(value as string | number)) {
+      if (value === undefined) continue
+      if (!matchesType(value, spec.type)) {
+        return { ok: false, reason: `事件「${def.name}」的参数 ${key} 应为 ${spec.type} 类型` }
+      }
+      if (spec.itemsType && Array.isArray(value) && value.some(item => !matchesType(item, spec.itemsType!))) {
+        return { ok: false, reason: `参数 ${key} 的每一项都应为 ${spec.itemsType} 类型` }
+      }
+      if (typeof value === 'number' && spec.minimum !== undefined && value < spec.minimum) {
+        return { ok: false, reason: `参数 ${key} 必须大于等于 ${spec.minimum}` }
+      }
+      if (typeof value === 'number' && spec.maximum !== undefined && value > spec.maximum) {
+        return { ok: false, reason: `参数 ${key} 必须小于等于 ${spec.maximum}` }
+      }
+      if (spec.enum && !spec.enum.includes(value as string | number)) {
         return { ok: false, reason: `参数 ${key} 的值 "${String(value)}" 不在允许范围 [${spec.enum.join(', ')}] 内` }
       }
     }

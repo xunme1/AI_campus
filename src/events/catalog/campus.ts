@@ -12,7 +12,7 @@ export const campusEvents = [
       locales: ['home_*'],
       props: ['bed'],
     },
-    timing: { kind: 'bounded', minSlots: 4, maxSlots: 108 },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 54 },
     interruptible: false,
     effects: {
       energyDeltaPerSlot: 8,
@@ -38,7 +38,7 @@ export const campusEvents = [
       locales: ['indoor_dining_hall'],
       props: ['dining_table'],
     },
-    timing: { kind: 'fixed', slots: 4 },
+    timing: { kind: 'fixed', slots: 2 },
     interruptible: true,
     parameters: {
       meal_note: { type: 'string', description: '今天想吃什么（如：热面、盖浇饭）' },
@@ -67,7 +67,7 @@ export const campusEvents = [
       locales: ['indoor_library'],
       props: ['reading_table'],
     },
-    timing: { kind: 'bounded', minSlots: 4, maxSlots: 24 },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 12 },
     interruptible: true,
     parameters: {
       topic: { type: 'string', description: '自习或研究主题（可选）' },
@@ -102,7 +102,7 @@ export const campusEvents = [
       locales: ['indoor_flower_cafe'],
       props: ['seat'],
     },
-    timing: { kind: 'bounded', minSlots: 2, maxSlots: 8 },
+    timing: { kind: 'bounded', minSlots: 1, maxSlots: 4 },
     interruptible: true,
     parameters: {
       drink: { type: 'string', description: '想点的饮品（如：拿铁、手冲咖啡、抹茶蛋糕）' },
@@ -130,7 +130,7 @@ export const campusEvents = [
       kind: 'locales',
       locales: ['outdoor_sports_field'],
     },
-    timing: { kind: 'bounded', minSlots: 3, maxSlots: 12 },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 6 },
     interruptible: true,
     effects: {
       energyDeltaPerSlot: -4,

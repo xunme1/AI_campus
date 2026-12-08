@@ -1,0 +1,129 @@
+import { campusEventRegistry } from '../src/events'
+import {
+  TICKS_PER_DAY, type PlannerContext, type PlannerPort, type ScheduleStep, type ValidationIssue,
+} from '../src/shared/simContracts'
+import { ScheduleCursor } from './validator'
+
+const library = 'indoor_library'
+const cafe = 'indoor_flower_cafe'
+const field = 'outdoor_sports_field'
+const canteen = 'indoor_dining_hall'
+
+const routines = [
+  { topic: '建筑速写', book: '园林与建筑', drink: '桂花拿铁', morning: library, afternoon: cafe },
+  { topic: '算法练习', book: '计算的故事', drink: '冰美式', morning: library, afternoon: field },
+  { topic: '植物标本笔记', book: '校园植物志', drink: '茉莉花茶', morning: cafe, afternoon: library },
+  { topic: '街区步行调查', book: '城市意象', drink: '手冲咖啡', morning: field, afternoon: cafe },
+  { topic: '现代诗选读', book: '四季诗选', drink: '燕麦拿铁', morning: library, afternoon: cafe },
+  { topic: '水质监测作业', book: '湖泊生态', drink: '柠檬冰茶', morning: field, afternoon: library },
+]
+
+interface Visit {
+  locale: string
+  eventId: string
+  args?: ScheduleStep['args']
+  duration?: number
+  note: string
+  after: string
+}
+
+/** Each window ends at a campus clock time. A late replan skips elapsed windows. */
+function visit(cursor: ScheduleCursor, until: number, activity: Visit) {
+  const travel = cursor.ctx.topology.slots_10min[cursor.locale]?.[activity.locale]
+  if (!Number.isInteger(travel)) return
+  const available = until - cursor.tick - travel
+  const timing = campusEventRegistry.get(activity.eventId)!.timing
+  const args = { ...activity.args }
+  if (timing.kind === 'bounded') {
+    if (available < timing.minSlots) return
+    args.slots = Math.min(available, timing.maxSlots, activity.duration ?? timing.maxSlots)
+  } else if (timing.kind !== 'fixed' || available < timing.slots) {
+    return
+  }
+  if (cursor.moveTo(activity.locale) && cursor.append(activity.eventId, args, activity.note, until)) {
+    cursor.fillUntil(until, activity.after)
+  }
+}
+
+function timetable(ctx: PlannerContext): ScheduleStep[] {
+  const cursor = new ScheduleCursor(ctx)
+  cursor.resumeTrip()
+  if (ctx.requestedDestination && ctx.topology.locales.some(place => place.id === ctx.requestedDestination)) {
+    if (cursor.moveTo(ctx.requestedDestination)) {
+      cursor.append('idle', { slots: 1, reason: '先在这里看看。' }, '临时停留')
+    }
+  }
+
+  const index = routines.findIndex((_, i) => ctx.student.dorm === 'home_' + String(i + 1).padStart(2, '0'))
+  const ordinal = Math.max(0, index)
+  const routine = routines[ordinal]
+  const offset = ordinal % 2
+  const wake = 42 + ordinal % 3
+  const home = ctx.student.dorm
+  const atHome = (until: number, eventId: string, note: string) => visit(cursor, until, {
+    locale: home, eventId, note, args: eventId === 'idle' ? { reason: note } : {}, after: note,
+  })
+  const meal = (until: number, note: string, food: string) => visit(cursor, until, {
+    locale: canteen, eventId: 'eat_at_canteen', args: { meal_note: food }, note, after: '吃好啦，收拾一下餐盘。',
+  })
+  const activity = (until: number, locale: string, note: string) => {
+    if (locale === library) {
+      const args = (ctx.day + ordinal) % 2 ? { topic: routine.topic } : { book_title: routine.book }
+      visit(cursor, until, { locale, eventId: 'study_in_library', args, note, after: '把刚刚读到的要点记下来。' })
+    } else if (locale === cafe) {
+      visit(cursor, until, { locale, eventId: 'drink_at_cafe', args: { drink: routine.drink },
+        duration: 2 + ordinal % 3, note, after: '看看窗边的花，顺手整理一下笔记。' })
+    } else {
+      visit(cursor, until, { locale, eventId: 'jog_at_sports_field', duration: 3 + ordinal % 3,
+        note, after: '跑完了，在场边拉伸、喝口水。' })
+    }
+  }
+
+  atHome(wake, 'sleep_in_dorm', '夜间休息')
+  atHome(wake + 2, 'idle', '起床洗漱，带好今天要用的书。')
+  meal(52 + offset, '早餐', ordinal % 2 ? '青菜汤面' : '豆浆和包子')
+  activity(65 + offset, routine.morning, '上午活动')
+  activity(70 + offset, routine.morning === library ? cafe : library, '课间小憩')
+  meal(77 + offset, '午餐', ordinal % 2 ? '番茄鸡蛋盖饭' : '菌菇米线')
+  activity(88 + offset, routine.afternoon, '午后安排')
+  const remaining = [library, field, cafe].find(place => place !== routine.morning && place !== routine.afternoon)!
+  activity(99 + offset, remaining, '下午活动')
+  activity(106 + offset, routine.afternoon === library ? cafe : library, '晚饭前的自由时间')
+  meal(113 + offset, '晚餐', ordinal % 2 ? '时蔬炒饭' : '小馄饨')
+  activity(127 + offset, ordinal % 2 ? cafe : library, ordinal % 2 ? '晚间放松' : '晚自习')
+  atHome(133 + offset, 'idle', '洗漱、整理书包，准备休息。')
+  atHome(TICKS_PER_DAY, 'sleep_in_dorm', '回寝就寝')
+  cursor.fillUntil(TICKS_PER_DAY)
+  return cursor.steps
+}
+
+interface MockPlannerOptions {
+  /** For tests only. Infinity exercises the barrier's deterministic repair. */
+  invalidAttempts?: number
+  onAttempt?: (ctx: PlannerContext, previousErrors?: ValidationIssue[]) => void
+}
+
+export class MockPlanner implements PlannerPort {
+  private readonly attempts = new WeakMap<PlannerContext, number>()
+
+  constructor(private readonly options: MockPlannerOptions = {}) {}
+
+  planDay(ctx: PlannerContext, previousErrors?: ValidationIssue[]): ScheduleStep[] {
+    return this.propose(ctx, previousErrors)
+  }
+
+  replanRemaining(ctx: PlannerContext, previousErrors?: ValidationIssue[]): ScheduleStep[] {
+    return this.propose(ctx, previousErrors)
+  }
+
+  private propose(ctx: PlannerContext, previousErrors?: ValidationIssue[]): ScheduleStep[] {
+    this.options.onAttempt?.(ctx, previousErrors)
+    const schedule = timetable(ctx)
+    if (this.options.invalidAttempts) {
+      const attempt = previousErrors ? (this.attempts.get(ctx) ?? 0) + 1 : 1
+      this.attempts.set(ctx, attempt)
+      if (attempt <= this.options.invalidAttempts && schedule.length) schedule[0].startTick++
+    }
+    return schedule
+  }
+}

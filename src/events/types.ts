@@ -5,8 +5,8 @@ import type { CampusWeather } from '../shared/protocol'
 export type EventCategory = 'basic' | 'solo' | 'social' | 'group' | 'world'
 
 /**
- * 耗时契约（严格对齐离散最小时间片 Δt，默认 1 帧 = 5 分钟）
- * - fixed: 固定占用 slots 帧（如室内换物体 1 帧、食堂吃饭 4 帧）
+ * 耗时契约（严格对齐离散最小时间片 Δt，1 帧 = 10 分钟）
+ * - fixed: 固定占用 slots 帧（如室内换物体 1 帧、食堂吃饭 2 帧）
  * - bounded: 允许智能体在 [minSlots, maxSlots] 区间内自行规划整数帧数
  * - dynamic: 运行时按世界拓扑/参数动态计算固定帧数（如 move_to 查校园距离表）
  */
@@ -101,7 +101,9 @@ export interface EventCheckContext {
   nearbyAgentIds: readonly string[]
   /** 当前地点内可用（未被占用）的道具 ID 列表 */
   availablePropIds: readonly string[]
-  /** 可选：查询两地之间的固定移动帧数 */
+  /** 气泡和行动历程使用的地点展示名 */
+  localeName?: (locale: string) => string
+  /** 查询两地之间的固定移动帧数 */
   travelSlots?: (fromLocale: string, toLocale: string) => number | undefined
 }
 

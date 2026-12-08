@@ -1,3 +1,4 @@
+import { SLOT_MINUTES } from '../shared/simContracts'
 import { campusStudents } from '../campusBridge'
 import { CampusRoutes, type CampusLocale, type CampusTopology, type Point, type WalkSample } from '../campusRoutes'
 import type { EventDefinition } from '../events/types'
@@ -141,9 +142,10 @@ export function createStudioStage(host: HTMLElement, campusMap: MapDocument, top
     const peers = placePeers(event, target)
     const text = previewBubble(event, {
       agentId: actor.member.id, agentName: actor.member.name, locale: actor.locale, weather,
-      tick: Math.floor(minutes / 5), nearbyAgentIds: peers.map(peer => peer.member.id),
+      tick: Math.floor(minutes / SLOT_MINUTES), nearbyAgentIds: peers.map(peer => peer.member.id),
       availablePropIds: target.locale.props.map(prop => prop.id),
-      travelSlots: (from, to) => topology.slots_5min[from]?.[to],
+      localeName: id => routes.locales.get(id)?.name ?? id,
+      travelSlots: (from, to) => topology.slots_10min[from]?.[to],
     })
     actor.member.thought = text ? { sim_minutes: ++sequence, text, line: text } : undefined
     map.update(students, true)

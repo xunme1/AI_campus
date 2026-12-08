@@ -1,0 +1,112 @@
+import type { CampusBridge, CampusCommand } from './campusBridge'
+import type { CampusWorldFrame } from './shared/protocol'
+import type { ClientToServerMsg, ServerToClientMsg, StudentKernelSnapshot, WorldMeta } from './shared/simContracts'
+
+type FrameListener = (frame: CampusWorldFrame) => void
+type MetaListener = (meta: WorldMeta, students: readonly StudentKernelSnapshot[]) => void
+type Snapshot = Extract<ServerToClientMsg, { type: 'snapshot' }>
+
+export class WebSocketCampusBridge implements CampusBridge {
+  private readonly frames = new Set<FrameListener>()
+  private readonly metadata = new Set<MetaListener>()
+  private snapshot?: Snapshot
+  private frame?: CampusWorldFrame
+  onDisconnect?: () => void
+  onCommandError?: (message: string) => void
+
+  private constructor(private readonly socket: WebSocket) {
+    socket.onmessage = ({ data }) => {
+      if (typeof data !== 'string') return
+      let message: ServerToClientMsg
+      try {
+        message = JSON.parse(data)
+      } catch {
+        return
+      }
+      if (!message) return
+      if (message.type === 'error') {
+        this.onCommandError?.(message.message)
+        return
+      }
+      if (message.type !== 'snapshot' && message.type !== 'frame') return
+      if (!message.frame || !Number.isInteger(message.frame.tick) || !Array.isArray(message.frame.students)) return
+      if (this.frame && message.frame.tick <= this.frame.tick) return
+      if (message.type === 'snapshot') {
+        if (!message.meta) return
+        this.snapshot = message
+        for (const listener of this.metadata) listener(message.meta, message.frame.students)
+      }
+      this.frame = message.frame
+      for (const listener of this.frames) listener(this.frame)
+    }
+    socket.onclose = () => this.onDisconnect?.()
+  }
+
+  /** A connected socket is usable once it has supplied a full inspector snapshot. */
+  static async connect(url: string, timeoutMs = 1200): Promise<WebSocketCampusBridge> {
+    const socket = new WebSocket(url)
+    const bridge = new WebSocketCampusBridge(socket)
+    let timeout: number | undefined
+    const aborted = new AbortController()
+    let unsubscribe: (() => void) | undefined
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const fail = () => reject(new Error('校园内核未连接'))
+        socket.addEventListener('error', fail, { signal: aborted.signal })
+        socket.addEventListener('close', fail, { signal: aborted.signal })
+        timeout = window.setTimeout(fail, timeoutMs)
+        unsubscribe = bridge.subscribeMeta(() => resolve())
+      })
+      return bridge
+    } catch (error) {
+      bridge.dispose()
+      throw error
+    } finally {
+      aborted.abort()
+      window.clearTimeout(timeout)
+      unsubscribe?.()
+    }
+  }
+
+  get connected() {
+    return this.socket.readyState === WebSocket.OPEN
+  }
+
+  subscribe(listener: FrameListener) {
+    this.frames.add(listener)
+    if (this.frame) listener(this.frame)
+    return () => this.frames.delete(listener)
+  }
+
+  subscribeMeta(listener: MetaListener) {
+    this.metadata.add(listener)
+    if (this.snapshot) listener(this.snapshot.meta, this.snapshot.frame.students)
+    return () => this.metadata.delete(listener)
+  }
+
+  dispatch(command: CampusCommand) {
+    switch (command.type) {
+      case 'weather':
+        this.dispatchKernel({ type: 'set_weather', weather: command.weather })
+        break
+      case 'move':
+        this.dispatchKernel({ type: 'move', agentId: command.student, destination: command.destination })
+        break
+      case 'speak':
+        this.dispatchKernel({ type: 'speak', agentId: command.student })
+        break
+    }
+  }
+
+  dispatchKernel(command: ClientToServerMsg) {
+    if (this.connected) this.socket.send(JSON.stringify(command))
+  }
+
+  dispose() {
+    this.socket.onclose = null
+    this.socket.onmessage = null
+    this.frames.clear()
+    this.metadata.clear()
+    this.socket.close()
+  }
+}

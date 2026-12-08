@@ -1,3 +1,5 @@
+import type { Point } from '../campusRoutes'
+
 export type CampusWeather = 'clear' | 'cloudy' | 'rain' | 'snow'
 
 export type NeedBand = 'steady' | 'mild' | 'urgent' | 'collapse'
@@ -148,4 +150,31 @@ export interface RosterMember {
 export interface ResidentEntry {
   locale: string
   member: RosterMember
+}
+
+export interface StudentFrame {
+  id: string
+  name: string
+  gender: '男' | '女'
+  major: string
+  dorm: string
+  look: VillagerLook
+  /** Locale ID and unfolded map coordinates, including inside buildings. */
+  locale: string
+  position: Point
+  status: string
+  /** Catalog verb for the HD-2D pose. */
+  verb?: string
+  destination?: string
+  /** Ordered topology edge IDs for the planned walk. */
+  route: readonly string[]
+  thought?: { sequence: number; text: string }
+}
+
+/** Complete serializable snapshot. tick is a transport sequence, including sub-tick walking frames. */
+export interface CampusWorldFrame {
+  tick: number
+  minutes: number
+  weather: CampusWeather
+  students: readonly StudentFrame[]
 }

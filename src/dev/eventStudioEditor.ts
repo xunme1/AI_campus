@@ -1,3 +1,4 @@
+import { SLOT_MINUTES } from '../shared/simContracts'
 import type { CampusLocale } from '../campusRoutes'
 import { EventRegistry } from '../events/registry'
 import type { EventCategory, EventDefinition, EventEffects, EventParamSpec, EventScope, EventTiming } from '../events/types'
@@ -233,10 +234,10 @@ export function createEventStudioEditor(host: HTMLElement, locales: readonly Cam
     input('minSlots').disabled = input('maxSlots').disabled = kind !== 'bounded'
     const min = input('minSlots').valueAsNumber
     input('maxSlots').min = String(Number.isFinite(min) ? Math.max(1, min) : 1)
-    let hint = '1 帧 = 5 分钟'
-    if (kind === 'fixed' && input('slots').value) hint += ` · 共 ${input('slots').valueAsNumber * 5} 分钟`
+    let hint = `1 帧 = ${SLOT_MINUTES} 分钟`
+    if (kind === 'fixed' && input('slots').value) hint += ` · 共 ${input('slots').valueAsNumber * SLOT_MINUTES} 分钟`
     if (kind === 'bounded' && input('minSlots').value && input('maxSlots').value) {
-      hint += ` · 共 ${min * 5}–${input('maxSlots').valueAsNumber * 5} 分钟`
+      hint += ` · 共 ${min * SLOT_MINUTES}–${input('maxSlots').valueAsNumber * SLOT_MINUTES} 分钟`
     }
     if (kind === 'dynamic' && base.timing.kind === 'dynamic') hint += ` · ${base.timing.description}`
     find('[data-time-hint]').textContent = hint

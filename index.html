@@ -38,10 +38,23 @@
         <section class="environment" aria-labelledby="environment-label">
           <div class="section-title">
             <h2 id="environment-label">时间与天气</h2>
-            <output id="clock" for="time">09:30</output>
+            <span id="connection-mode" class="mode-badge"></span>
           </div>
-          <input id="time" type="range" min="0" max="1440" step="1" value="570" aria-label="校园时间" aria-valuetext="09:30" />
-          <div class="time-scale" aria-hidden="true"><span>00:00</span><span>12:00</span><span>24:00</span></div>
+          <div id="local-clock">
+            <output id="clock" for="time">09:30</output>
+            <input id="time" type="range" min="0" max="1440" step="1" value="570" aria-label="校园时间" aria-valuetext="09:30" />
+            <div class="time-scale" aria-hidden="true"><span>00:00</span><span>12:00</span><span>24:00</span></div>
+          </div>
+          <div id="kernel-playback" hidden>
+            <div class="kernel-time"><strong id="kernel-clock"></strong><span id="kernel-tick"></span></div>
+            <div class="playback-actions">
+              <button id="play-pause" type="button">▶ 播放</button>
+              <button id="step-once" type="button">单步 +10分</button>
+              <select id="kernel-speed" aria-label="播放速度">
+                <option value="1">1x</option><option value="2">2x</option><option value="5">5x</option>
+              </select>
+            </div>
+          </div>
           <div class="weather-picker" role="group" aria-label="天气">
             <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴</button>
             <button type="button" data-weather="cloudy" aria-pressed="false"><svg class="icon"><use href="#i-cloud"/></svg>多云</button>
@@ -56,6 +69,18 @@
         <section class="travel" aria-labelledby="selected-name">
           <div class="section-title"><h2 id="selected-name">学生动态</h2><span id="student-status"></span></div>
           <p class="current-place"><svg class="icon"><use href="#i-pin"/></svg><span id="current-locale">载入中…</span></p>
+          <div id="kernel-inspector" hidden>
+            <div class="needs">
+              <label>精力 <meter id="energy" min="0" max="100"></meter><span id="energy-value"></span></label>
+              <label>饥饿 <meter id="hunger" min="0" max="100"></meter><span id="hunger-value"></span></label>
+            </div>
+            <div class="inspector-title"><h3>当前日程进度</h3><span id="step-progress"></span></div>
+            <ol id="schedule" class="timeline"></ol>
+            <h3>最近行动历程</h3>
+            <ol id="history" class="timeline history" aria-label="最近行动，最新在前"></ol>
+            <p id="history-empty">完成行动后会记录在这里。</p>
+            <button id="interrupt" type="button">测试打断重排</button>
+          </div>
           <div class="target-row">
             <label for="destination">目的地</label>
             <select id="destination"></select>
@@ -64,6 +89,7 @@
             <button id="move" class="primary" type="button"><svg class="icon"><use href="#i-walk"/></svg>移动前往</button>
             <button id="speak" type="button"><svg class="icon"><use href="#i-bubble"/></svg>测试气泡</button>
           </div>
+          <p id="kernel-message" role="status" hidden></p>
         </section>
       </div>
     </aside>
