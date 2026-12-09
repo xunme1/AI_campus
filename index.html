@@ -30,11 +30,15 @@
       <div><h1>镜湖校园</h1><span lang="en">Jinghu Campus</span></div>
     </header>
     <aside id="guide" class="guide float" aria-labelledby="guide-title">
-      <button id="guide-toggle" class="guide-heading" type="button" aria-expanded="true" aria-controls="guide-body">
-        <svg class="icon"><use href="#i-book"/></svg><span id="guide-title">校园手册</span>
-        <svg class="icon toggle-chevron"><use href="#i-collapse"/></svg>
-      </button>
+      <div class="guide-bar">
+        <button id="guide-toggle" class="guide-heading" type="button" aria-expanded="true" aria-controls="guide-body">
+          <svg class="icon"><use href="#i-book"/></svg><span id="guide-title">校园手册</span>
+          <svg class="icon toggle-chevron"><use href="#i-collapse"/></svg>
+        </button>
+        <button id="open-model-settings" type="button" aria-haspopup="dialog" hidden>模型配置</button>
+      </div>
       <div id="guide-body">
+        <p id="thinking-banner" role="status" hidden></p>
         <section class="environment" aria-labelledby="environment-label">
           <div class="section-title">
             <h2 id="environment-label">时间与天气</h2>
@@ -70,16 +74,42 @@
           <div class="section-title"><h2 id="selected-name">学生动态</h2><span id="student-status"></span></div>
           <p class="current-place"><svg class="icon"><use href="#i-pin"/></svg><span id="current-locale">载入中…</span></p>
           <div id="kernel-inspector" hidden>
-            <div class="needs">
-              <label>精力 <meter id="energy" min="0" max="100"></meter><span id="energy-value"></span></label>
-              <label>饥饿 <meter id="hunger" min="0" max="100"></meter><span id="hunger-value"></span></label>
+            <div class="handbook-tabs" role="tablist" aria-label="学生手册">
+              <button type="button" role="tab" id="tab-schedule" aria-selected="true" aria-controls="panel-schedule">日程</button>
+              <button type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="panel-memory" tabindex="-1">记忆与梦境</button>
+              <button type="button" role="tab" id="tab-persona" aria-selected="false" aria-controls="panel-persona" tabindex="-1">关系与人设</button>
             </div>
-            <div class="inspector-title"><h3>当前日程进度</h3><span id="step-progress"></span></div>
-            <ol id="schedule" class="timeline"></ol>
-            <h3>最近行动历程</h3>
-            <ol id="history" class="timeline history" aria-label="最近行动，最新在前"></ol>
-            <p id="history-empty">完成行动后会记录在这里。</p>
-            <button id="interrupt" type="button">测试打断重排</button>
+            <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule">
+              <div class="needs">
+                <label>精力 <meter id="energy" min="0" max="100"></meter><span id="energy-value"></span></label>
+                <label>饥饿 <meter id="hunger" min="0" max="100"></meter><span id="hunger-value"></span></label>
+              </div>
+              <div class="inspector-title"><h3>当前日程进度</h3><span id="step-progress"></span></div>
+              <ol id="schedule" class="timeline"></ol>
+              <h3>最近行动历程</h3>
+              <ol id="history" class="timeline history" aria-label="最近行动，最新在前"></ol>
+              <p id="history-empty">完成行动后会记录在这里。</p>
+              <button id="interrupt" type="button">测试打断重排</button>
+            </div>
+            <div id="panel-memory" role="tabpanel" aria-labelledby="tab-memory" hidden></div>
+            <div id="panel-persona" role="tabpanel" aria-labelledby="tab-persona" hidden>
+              <h3>同学关系</h3>
+              <div id="relationship-list"></div>
+              <form id="persona-form" class="handbook-form">
+                <h3>我的人设</h3>
+                <label>性格<textarea name="personality" required rows="2"></textarea></label>
+                <label>爱好（用顿号分隔）<input name="hobbies" /></label>
+                <label>生活与学习习惯<textarea name="habits" required rows="2"></textarea></label>
+                <label>说话风格<textarea name="speakingStyle" required rows="2"></textarea></label>
+                <label>近期状态<textarea name="bio" required rows="2"></textarea></label>
+                <label>补充设定<textarea name="customNotes" rows="2"></textarea></label>
+                <button type="submit">保存人设</button>
+              </form>
+              <form id="routing-form" class="handbook-form">
+                <label>这位同学的模型<select name="provider"></select></label>
+                <button type="submit">保存模型分配</button>
+              </form>
+            </div>
           </div>
           <div class="target-row">
             <label for="destination">目的地</label>
@@ -93,6 +123,20 @@
         </section>
       </div>
     </aside>
+    <dialog id="model-dialog" aria-labelledby="model-dialog-title">
+      <form id="model-form" class="handbook-form">
+        <header><h2 id="model-dialog-title">模型配置</h2><button type="button" id="close-model-dialog" aria-label="关闭模型配置">关闭</button></header>
+        <fieldset id="model-controls" disabled>
+          <h3>模型服务</h3>
+          <div id="provider-list"></div>
+          <button type="button" id="add-provider">＋ 添加服务</button>
+          <h3>学生模型分配</h3>
+          <div id="model-bindings"></div>
+        </fieldset>
+        <p id="model-feedback" role="status"></p>
+        <footer><button type="submit" id="save-models" disabled>保存配置</button></footer>
+      </form>
+    </dialog>
     <div class="map-tools">
       <div class="camera-picker float" role="group" aria-label="相机预设">
         <button type="button" data-camera="street"><svg class="icon"><use href="#i-street"/></svg>街景</button>

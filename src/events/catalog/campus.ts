@@ -168,6 +168,18 @@ export const campusEvents = [
     status: 'draft',
   }),
 
+  defineEvent({
+    id: 'read_bulletin_board',
+    name: '查看校园公告栏',
+    category: 'solo',
+    description: '在广场或教学楼查看这块公告板上实际张贴的通知，记下标题和内容。',
+    scope: { kind: 'locales', locales: ['outdoor_plaza_01', 'indoor_teaching_building'], props: ['plaza_bulletin_board', 'lecture_bulletin'] },
+    timing: { kind: 'fixed', slots: 1 },
+    interruptible: true,
+    visual: { verb: '看公告', poseHint: 'read', propAnchor: 'plaza_bulletin_board', bubbleTemplate: '看看今天贴了什么。', visualNotes: '学生停在当前公告板前，抬头浏览新通知。' },
+    status: 'ready',
+  }),
+
   defineEvent<{ title: string; content: string; linked_event_id?: string }>({
     id: 'post_campus_bulletin',
     name: '在中心广场张贴校园海报',
@@ -192,6 +204,6 @@ export const campusEvents = [
       bubbleTemplate: (_ctx, args) => `贴好了！「${String(args.title)}」`,
       visualNotes: '小人走到中心广场公告栏正前方，触发内置 post 张贴动作，并在头顶弹出刚贴出的海报标题气泡。',
     },
-    status: 'draft',
+    status: 'ready',
   }),
 ] as const

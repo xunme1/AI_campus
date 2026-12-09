@@ -8,6 +8,10 @@ import {
 
 interface ScheduleParams extends PlannerContext {
   schedule: readonly ScheduleStep[]
+  allowGaps?: boolean
+  /** Existing commitments may be reached across an open window. The eventual walk is still mandatory. */
+  reachableAnchors?: ReadonlySet<ScheduleStep>
+  committedSteps?: ReadonlySet<ScheduleStep>
 }
 
 function checkContext(ctx: PlannerContext, tick: number, locale: string): EventCheckContext {
@@ -74,20 +78,35 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
         !Number.isInteger(step.slots) || step.slots < 1 || step.endTick !== step.startTick + step.slots) {
       issue(i, 'invalid_ticks', `起止帧和 slots 必须是整数，slots 至少为 1，结束帧应等于开始帧 ${step.startTick} 加时长 ${step.slots}。`)
     }
-    if (step.startTick !== tick) {
+    const gap = step.startTick - tick
+    if (gap < 0 || (gap > 0 && !ctx.allowGaps)) {
       issue(i, step.startTick > tick ? 'time_gap' : 'time_overlap',
         `上一步在第 ${tick} 帧结束，本步必须从第 ${tick} 帧开始，收到第 ${step.startTick} 帧。`)
     }
     if (step.startTick < 0 || step.endTick > TICKS_PER_DAY) {
       issue(i, 'day_boundary', `本步超出当日边界，起止帧必须落在 0 到 ${TICKS_PER_DAY} 之间。`)
     }
-    if (step.locale !== locale) {
+    if (!knownLocale(ctx, step.locale)) issue(i, 'unknown_locale', `校园拓扑中没有地点 ${step.locale}。`)
+    if (step.locale !== locale && ctx.allowGaps && ctx.reachableAnchors?.has(step) && !trip) {
+      const cost = ctx.topology.slots_10min[locale]?.[step.locale]
+      if (!Number.isInteger(cost) || gap < cost) {
+        issue(i, 'unreachable_anchor', `从 ${locale} 走到已安排的 ${step.locale} 需要 ${cost ?? '未知'} 帧，第 ${step.startTick} 帧前只剩 ${gap} 帧。请留足步行时间。`)
+      }
+      locale = step.locale
+    } else if (step.locale !== locale) {
       issue(i, 'locale_mismatch', `当前在 ${locale}，本步填了 ${step.locale}。请先从 ${locale} 执行 move_to 前往目标地点。`)
     }
 
-    const result = checkCall(ctx, tick, locale, step.eventId, step.args)
+    // Only the visible half of a sleep crossing midnight may occupy a single slot.
+    const overnightFragment = ctx.allowGaps && step.eventId === 'sleep_in_dorm' && step.args.slots === 1 &&
+      (step.startTick === 0 || step.endTick === TICKS_PER_DAY)
+    // An already reserved chat is checked again against actual occupants when its start time arrives.
+    const futureChat = ctx.committedSteps?.has(step) && step.startTick > ctx.currTick && step.eventId === 'initiate_chat'
+    const callContext = futureChat ? { ...ctx, currLocale: locale, nearbyAgentIds: [String(step.args.target_id)] } : ctx
+    const result = checkCall(callContext, step.startTick, locale, step.eventId,
+      overnightFragment ? { ...step.args, slots: 2 } : step.args)
     if (!result.ok) issue(i, 'invalid_event', result.reason)
-    else if (step.slots !== result.slots) {
+    else if (step.slots !== (overnightFragment ? 1 : result.slots)) {
       issue(i, 'slot_mismatch', `${step.eventId} 从 ${locale} 开始应耗时 ${result.slots} 帧，收到 ${step.slots}。请同步修改 slots 和结束帧。`)
     }
 
@@ -107,10 +126,14 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
     }
     if (Number.isInteger(step.endTick)) tick = step.endTick
   }
-  if (tick !== TICKS_PER_DAY) {
+  if (!ctx.allowGaps && tick !== TICKS_PER_DAY) {
     issue(ctx.schedule.length, 'day_boundary', `当前日程在第 ${tick} 帧结束，请连续安排到第 ${TICKS_PER_DAY} 帧（24:00）。`)
   }
   return { ok: issues.length === 0, issues }
+}
+
+export function validateSparseSchedule(ctx: ScheduleParams): ScheduleValidationResult {
+  return validateSchedule({ ...ctx, allowGaps: true })
 }
 
 /** Shared by the timetable and repairer so both materialize real registry calls. */

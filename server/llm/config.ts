@@ -1,0 +1,173 @@
+import { DEFAULT_STATE_DIR, readState, writeState } from '../stateFiles'
+
+export interface LlmProviderConfig {
+  id: string
+  name: string
+  baseUrl: string
+  model: string
+  apiKey?: string
+  apiKeyEnv?: string
+  temperature?: number
+  maxTokens?: number
+  timeoutMs?: number
+  enabled?: boolean
+}
+
+export interface LlmConfig {
+  providers: LlmProviderConfig[]
+  defaultProviderId?: string
+  studentProviders: Record<string, string>
+  maxConcurrency: number
+}
+
+export interface PublicLlmConfig extends Omit<LlmConfig, 'providers'> {
+  providers: (Omit<LlmProviderConfig, 'apiKey'> & { hasApiKey: boolean; apiKeyPreview: string })[]
+}
+
+const filename = 'llm-config.json'
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('模型配置应为 JSON 对象。')
+  return value as Record<string, unknown>
+}
+
+function requiredText(value: unknown, label: string) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`请填写${label}。`)
+  return value.trim()
+}
+
+function positiveInteger(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new Error(`${label}必须为正整数。`)
+  return value
+}
+
+function parseProvider(input: unknown): LlmProviderConfig {
+  const raw = object(input)
+  const id = requiredText(raw.id, '模型配置 ID')
+  const name = requiredText(raw.name, '服务名称')
+  const model = requiredText(raw.model, '模型名称')
+  let url: URL
+  try { url = new URL(requiredText(raw.baseUrl, '服务地址')) }
+  catch { throw new Error('服务地址必须是有效的 HTTP 或 HTTPS 地址。') }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('服务地址仅接受 HTTP 或 HTTPS，不可含凭据、查询参数或片段。')
+  }
+  const provider: LlmProviderConfig = { id, name, model, baseUrl: url.href.replace(/\/+$/, '') }
+  if (raw.apiKey !== undefined) {
+    if (typeof raw.apiKey !== 'string') throw new Error('API 密钥必须为文本。')
+    provider.apiKey = raw.apiKey.trim()
+  }
+  if (raw.apiKeyEnv !== undefined) {
+    if (typeof raw.apiKeyEnv !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(raw.apiKeyEnv)) {
+      throw new Error('密钥环境变量名称无效。')
+    }
+    provider.apiKeyEnv = raw.apiKeyEnv
+  }
+  if (raw.temperature !== undefined) {
+    if (typeof raw.temperature !== 'number' || !Number.isFinite(raw.temperature) || raw.temperature < 0 || raw.temperature > 2) {
+      throw new Error('temperature 应为 0 到 2 的数字。')
+    }
+    provider.temperature = raw.temperature
+  }
+  if (raw.maxTokens !== undefined) provider.maxTokens = positiveInteger(raw.maxTokens, 'maxTokens')
+  if (raw.timeoutMs !== undefined) {
+    provider.timeoutMs = positiveInteger(raw.timeoutMs, 'timeoutMs')
+    if (provider.timeoutMs > 2_147_483_647) throw new Error('timeoutMs 超出计时器范围。')
+  }
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== 'boolean') throw new Error('enabled 必须为布尔值。')
+    provider.enabled = raw.enabled
+  }
+  return provider
+}
+
+function envProvider(env: NodeJS.ProcessEnv): LlmProviderConfig | undefined {
+  if (!(env.LLM_BASE_URL && env.LLM_MODEL) && !env.OPENAI_API_KEY) return
+  return parseProvider({
+    id: 'env-default', name: '环境变量服务', baseUrl: env.LLM_BASE_URL || 'https://api.openai.com/v1',
+    model: env.LLM_MODEL || 'gpt-4o-mini',
+    apiKeyEnv: env.LLM_API_KEY ? 'LLM_API_KEY' : env.OPENAI_API_KEY ? 'OPENAI_API_KEY' : undefined,
+  })
+}
+
+export class LlmConfigStore {
+  private config: LlmConfig
+  private readonly stateDir: string | null
+  private readonly env: NodeJS.ProcessEnv
+  private readonly fromEnv?: LlmProviderConfig
+
+  constructor({ stateDir = DEFAULT_STATE_DIR, env = process.env }: { stateDir?: string | null; env?: NodeJS.ProcessEnv } = {}) {
+    this.stateDir = stateDir
+    this.env = env
+    this.fromEnv = envProvider(env)
+    const saved = readState<unknown>(stateDir, filename)
+    this.config = this.parse(saved ?? { providers: [], studentProviders: {} })
+  }
+
+  private parse(input: unknown, previous?: LlmConfig): LlmConfig {
+    const raw = object(input)
+    if (!Array.isArray(raw.providers)) throw new Error('providers 必须为数组。')
+    const providers = raw.providers.map(parseProvider)
+    const registerEnv = this.fromEnv && !providers.some(p => p.id === this.fromEnv!.id)
+    if (registerEnv) providers.push({ ...this.fromEnv! })
+    const ids = new Set(providers.map(p => p.id))
+    if (ids.size !== providers.length) throw new Error('服务 ID 不可重复。')
+    if (previous) {
+      for (const provider of providers) {
+        const prior = previous.providers.find(p => p.id === provider.id && p.baseUrl === provider.baseUrl)
+        if (prior && provider.apiKey === undefined) provider.apiKey = prior.apiKey
+        // An HTTP edit can retain an existing binding. New environment bindings come from the local file.
+        if (provider.apiKeyEnv && provider.apiKeyEnv !== prior?.apiKeyEnv) {
+          if (provider.apiKeyEnv === previous.providers.find(p => p.id === provider.id)?.apiKeyEnv) delete provider.apiKeyEnv
+          else throw new Error('请在本地 llm-config.json 中为该服务指定密钥环境变量。')
+        }
+      }
+    }
+    const assignments = Object.entries(object(raw.studentProviders ?? {})).map(([id, route]) => {
+      if (typeof route !== 'string' || !ids.has(route)) throw new Error('学生绑定的服务不存在。')
+      return [id, route] as const
+    })
+    // Seed a default on first registration; a later explicit choice of local planning survives restart.
+    const defaultProviderId = raw.defaultProviderId === undefined && !previous && registerEnv
+      ? this.fromEnv?.id : raw.defaultProviderId ?? undefined
+    if (defaultProviderId !== undefined && (typeof defaultProviderId !== 'string' || !ids.has(defaultProviderId))) {
+      throw new Error('默认服务不存在。')
+    }
+    const maxConcurrency = positiveInteger(raw.maxConcurrency ?? Number(this.env.LLM_MAX_CONCURRENCY || 3), '最大并发数')
+    return { providers, defaultProviderId, studentProviders: Object.fromEntries(assignments), maxConcurrency }
+  }
+
+  get maxConcurrency() { return this.config.maxConcurrency }
+
+  providerIdFor(studentId: string) {
+    return Object.hasOwn(this.config.studentProviders, studentId)
+      ? this.config.studentProviders[studentId] : this.config.defaultProviderId
+  }
+
+  private key(provider: LlmProviderConfig) {
+    return provider.apiKey ?? (provider.apiKeyEnv ? this.env[provider.apiKeyEnv] : undefined)
+  }
+
+  /** Server-side only. HTTP and WS consumers must use getPublic(). */
+  resolve(studentId: string): LlmProviderConfig | undefined {
+    const provider = this.config.providers.find(p => p.id === this.providerIdFor(studentId) && p.enabled !== false)
+    if (provider) return { ...provider, apiKey: this.key(provider) }
+  }
+
+  getPublic(): PublicLlmConfig {
+    const providers = this.config.providers.map(provider => {
+      const { apiKey: _secret, ...visible } = provider
+      const key = this.key(provider)
+      const apiKeyPreview = !key ? '' : key.length <= 4 ? '••••' : `••••…${key.slice(-4)}`
+      return { ...visible, hasApiKey: Boolean(key), apiKeyPreview }
+    })
+    return { ...this.config, studentProviders: { ...this.config.studentProviders }, providers }
+  }
+
+  replace(input: unknown): PublicLlmConfig {
+    const next = this.parse(input, this.config)
+    writeState(this.stateDir, filename, { ...next, defaultProviderId: next.defaultProviderId ?? null })
+    this.config = next
+    return this.getPublic()
+  }
+}

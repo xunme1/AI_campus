@@ -7,16 +7,55 @@ import { campusStudents } from '../src/shared/students'
 import {
   BASE_MS_PER_TICK, SLOT_MINUTES, TICKS_PER_DAY,
   type ClientToServerMsg, type KernelWorldFrame, type PlannerPort, type ScheduleStep,
-  type ServerToClientMsg, type StudentKernelSnapshot, type WorldMeta,
+  type ServerToClientMsg, type StudentKernelSnapshot, type WorldMeta, type PlannerContext,
 } from '../src/shared/simContracts'
-import { MockPlanner } from './mockPlanner'
+import { MockPlanner, planFallbackSegment } from './mockPlanner'
 import { runValidationBarrier } from './validator'
+import { ScheduleTools } from './scheduleTools'
+import { LlmPlanner, type SparsePlannerPort } from './llm/planner'
+import type { PlanningInput } from './llm/prompts'
+import { LlmConfigStore } from './llm/config'
+import { OpenAiCompatibleClient } from './llm/client'
+import { MemoryStore, type DialogueMemory } from './memoryStore'
+import { PersonaStore } from './personas'
+import { RelationshipStore } from './relationships'
+import { WorldStateStore } from './worldState'
+import { dream_consolidate } from './dream'
+import { readState, writeState } from './stateFiles'
 
-interface EngineOptions {
+export interface EngineOptions {
   startTick?: number
   msPerTick?: number
-  planner?: PlannerPort
+  planner?: PlannerPort | SparsePlannerPort
+  sparse?: boolean
+  stateDir?: string | null
+  fetchImpl?: typeof fetch
+  env?: NodeJS.ProcessEnv
   topology?: CampusTopology
+}
+
+interface Checkpoint {
+  mapHash: string
+  day: number
+  tick: number
+  weather: CampusWeather
+  students: StudentKernelSnapshot[]
+  walks: [string, Omit<Walk, 'legs'>][]
+  awaitingWake: string[]
+  pending?: 'midnight' | { decisions: string[]; fraction: number; destination?: string }
+}
+
+async function mapConcurrent<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>) {
+  const results: R[] = []
+  let next = 0
+  async function worker() {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await work(items[index])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(items.length, limit) }, worker))
+  return results
 }
 
 type Legs = NonNullable<ReturnType<CampusRoutes['plan']>>
@@ -47,11 +86,21 @@ export class CampusSimulationEngine {
   students: StudentKernelSnapshot[]
   weather: CampusWeather = 'clear'
   private readonly planner: PlannerPort
+  private readonly sparsePlanner?: SparsePlannerPort
+  readonly config: LlmConfigStore
+  private readonly client: OpenAiCompatibleClient
+  readonly memory: MemoryStore
+  readonly relationships: RelationshipStore
+  private readonly personas: PersonaStore
+  private readonly world: WorldStateStore
+  private readonly stateDir: string | null
+  private readonly awaitingWake = new Set<string>()
   private readonly initialTick: number
   private readonly baseMs: number
   private readonly walks = new Map<string, Walk>()
   private readonly listeners = new Set<(message: ServerToClientMsg) => void>()
   private pending: Promise<void> = Promise.resolve()
+  private initialization: Promise<void> = Promise.resolve()
   private timer?: ReturnType<typeof setInterval>
   private timerStepPending = false
   private fraction = 0
@@ -61,10 +110,25 @@ export class CampusSimulationEngine {
   private lastCommittedFrame?: KernelWorldFrame
 
   static async create(options: EngineOptions = {}) {
-    const engine = new CampusSimulationEngine(options)
-    await engine.plan(engine.students, engine.initialTick, 1)
+    const engine = CampusSimulationEngine.start(options)
+    await engine.ready()
     return engine
   }
+
+  /** The server can accept subscriptions while the first students are considering their day. */
+  static start(options: EngineOptions = {}) {
+    const engine = new CampusSimulationEngine(options)
+    engine.initialization = engine.enqueue(async () => {
+      if (engine.sparsePlanner) {
+        if (!await engine.restore()) await engine.beginSparseDay(engine.initialTick, engine.memory.latestDay(), true)
+        engine.checkpoint()
+      } else await engine.plan(engine.students, engine.initialTick, 1)
+      engine.publishSnapshot()
+    })
+    return engine
+  }
+
+  ready() { return this.initialization }
 
   private constructor(options: EngineOptions) {
     this.topology = options.topology ?? JSON.parse(readFileSync(new URL('../public/campus_topology.json', import.meta.url), 'utf8'))
@@ -72,21 +136,305 @@ export class CampusSimulationEngine {
     this.initialTick = validStart(options.startTick ?? 45)
     this.baseMs = options.msPerTick ?? BASE_MS_PER_TICK
     if (!Number.isFinite(this.baseMs) || this.baseMs <= 0) throw new Error('每帧播放时间必须大于零')
-    this.planner = options.planner ?? new MockPlanner()
+    // Embedded engines are isolated by default. The HTTP server supplies its project state directory.
+    this.stateDir = options.stateDir ?? null
+    this.personas = new PersonaStore(this.stateDir)
+    this.memory = new MemoryStore(this.stateDir)
+    this.world = new WorldStateStore(this.topology, this.stateDir)
+    this.relationships = new RelationshipStore(this.personas.all(), this.stateDir)
+    this.config = options.planner instanceof LlmPlanner ? options.planner.client.config :
+      new LlmConfigStore({ stateDir: this.stateDir, env: options.env })
+    this.client = options.planner instanceof LlmPlanner ? options.planner.client :
+      new OpenAiCompatibleClient(this.config, { fetchImpl: options.fetchImpl })
+    this.planner = options.planner && 'planDay' in options.planner ? options.planner : new MockPlanner()
+    this.sparsePlanner = options.planner && 'planGap' in options.planner ? options.planner :
+      options.sparse ? new LlmPlanner(this.client) : undefined
     this.meta = { day: 1, tickInDay: this.initialTick, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY,
       running: false, msPerTick: this.baseMs, barrierStatus: 'planning', barrierSummary: '正在校验今日日程' }
     this.students = this.freshStudents()
   }
 
   private freshStudents(): StudentKernelSnapshot[] {
-    return campusStudents(this.routes).map(student => ({ ...student, verb: '歇脚', hunger: 30, energy: 75,
+    return campusStudents(this.routes, this.personas.all()).map(student => ({ ...student, persona: this.personas.get(student.id),
+      providerId: this.config.providerIdFor(student.id), verb: '歇脚', hunger: 30, energy: 75,
       schedule: [], activeStepIndex: 0, actionHistory: [], validationAttempts: 0, lastValidationErrors: [] }))
   }
 
-  private enqueue(task: () => Promise<void> | void) {
+  private enqueue<T>(task: () => Promise<T> | T) {
     const next = this.pending.then(task)
-    this.pending = next.catch(() => {})
+    this.pending = next.then(() => {}, () => {})
     return next
+  }
+
+  private checkpoint(pending?: Checkpoint['pending']) {
+    if (!this.stateDir || !this.sparsePlanner || (!pending && this.meta.barrierStatus !== 'ready')) return
+    const data: Checkpoint = { mapHash: this.topology.map_hash, day: this.meta.day, tick: this.meta.tickInDay,
+      weather: this.weather, students: this.students, awaitingWake: [...this.awaitingWake], pending,
+      walks: [...this.walks].map(([id, { legs: _legs, ...walk }]) => [id, walk]) }
+    writeState(this.stateDir, 'clock.json', data)
+  }
+
+  private async restore() {
+    const data = readState<Checkpoint>(this.stateDir, 'clock.json')
+    if (!data) return false
+    if (data.mapHash !== this.topology.map_hash) throw new Error('校园存档与当前地图版本不一致')
+    this.students = data.students
+    Object.assign(this.meta, { day: data.day, tickInDay: data.tick, barrierStatus: 'ready', barrierSummary: '已恢复校园日程' })
+    this.weather = data.weather
+    for (const id of data.awaitingWake) this.awaitingWake.add(id)
+    for (const [id, walk] of data.walks) {
+      const legs = this.routes.plan(this.routes.locales.get(walk.from)!.arrival_node, this.routes.locales.get(walk.target)!.arrival_node)!
+      this.walks.set(id, { ...walk, legs })
+    }
+    for (const student of this.students) {
+      this.refreshMetadata(student)
+      this.bubbleSequence = Math.max(this.bubbleSequence, student.thought?.sequence ?? 0)
+    }
+    if (data.pending === 'midnight') await this.finishNight()
+    else if (data.pending) {
+      await this.activateSparse(data.pending.decisions.map(id => this.findStudent(id)), data.pending.fraction, data.pending.destination)
+    }
+    return true
+  }
+
+  private refreshMetadata(student: StudentKernelSnapshot) {
+    const persona = this.personas.get(student.id)
+    const { name, gender, major, dorm, look } = persona
+    Object.assign(student, { name, gender, major, dorm, look, persona, providerId: this.config.providerIdFor(student.id) })
+  }
+
+  getStudents() {
+    return this.students.map(({ id, status, providerId }) => ({ ...this.personas.get(id), status, providerId }))
+  }
+  getWorldState() { return this.world.snapshot(this.meta.day) }
+  getRelationships() { return this.relationships.all() }
+  getStudentMemory(id: string) { return { ...this.memory.active(id), relationships: this.relationships.getRelationships(id) } }
+  getLlmConfig() { return this.config.getPublic() }
+
+  updatePersona(id: string, patch: unknown) {
+    return this.enqueue(async () => {
+      const student = this.findStudent(id)
+      const previous = this.personas.get(id)
+      const persona = this.personas.update(id, patch)
+      this.refreshMetadata(student)
+      this.relationships.refreshPersona(persona)
+      if (this.sparsePlanner) {
+        // Moving rooms affects future bed reservations. The student finishes any current rest where they are.
+        if (previous.dorm !== persona.dorm) {
+          student.schedule = student.schedule.filter((step, index) => {
+            if (index <= student.activeStepIndex || step.eventId !== 'sleep_in_dorm' || step.locale === persona.dorm) return true
+            this.memory.cancelStep(id, this.meta.day, step, '换了宿舍，重新安排就寝地点')
+            return false
+          })
+          this.syncMemory(student)
+        }
+        const current = student.schedule[student.activeStepIndex]
+        if (previous.wakeTick !== persona.wakeTick && this.awaitingWake.has(id) && current?.eventId === 'sleep_in_dorm') {
+          const tick = this.meta.tickInDay
+          const end = Math.max(tick, persona.wakeTick)
+          student.schedule = this.morningSleep(student, student.schedule[0].startTick, end)
+          await this.activateSparse([student], this.clockFraction())
+        }
+      }
+      this.checkpoint()
+      this.publishSnapshot()
+      return persona
+    })
+  }
+
+  updateLlmConfig(input: unknown) {
+    return this.enqueue(() => {
+      const config = this.config.replace(input)
+      for (const student of this.students) this.refreshMetadata(student)
+      this.publishSnapshot()
+      return config
+    })
+  }
+
+  recordDialogue(id: string, record: Omit<DialogueMemory, 'id'>) {
+    return this.enqueue(() => {
+      const entry = this.memory.recordDialogue(id, record)
+      this.publishSnapshot()
+      return entry
+    })
+  }
+
+  private plannerContext(student: StudentKernelSnapshot, requestedDestination?: string): PlannerContext {
+    const { id, name, dorm, hunger, energy } = student
+    const currLocale = student.interruptedTrip?.fromLocale ?? student.locale
+    return { day: this.meta.day, currTick: this.meta.tickInDay, currLocale, student: { id, name, dorm, hunger, energy },
+      weather: this.weather, topology: this.topology, requestedDestination, interruptedTrip: student.interruptedTrip,
+      nearbyAgentIds: this.students.filter(peer => peer.id !== id && !peer.destination && peer.locale === currLocale).map(p => p.id) }
+  }
+
+  private syncMemory(student: StudentKernelSnapshot, active = true) {
+    this.memory.syncSchedule(student.id, this.meta.day, student.schedule, student.activeStepIndex, active)
+  }
+
+  /** First/last partial slots belong to an overnight sleep which spans both daily ledgers. */
+  private morningSleep(student: StudentKernelSnapshot, tick: number, wake: number) {
+    const steps: ScheduleStep[] = []
+    let start = tick
+    while (start < wake) {
+      const remaining = wake - start
+      const slots = remaining === 55 ? 53 : Math.min(54, remaining)
+      steps.push({ startTick: start, endTick: start + slots, slots, locale: student.locale, eventId: 'sleep_in_dorm',
+        args: { slots }, note: '还在睡，等闹钟响' })
+      start += slots
+    }
+    return steps
+  }
+
+  private async beginSparseDay(tick: number, day: number, initial: boolean) {
+    Object.assign(this.meta, { day, tickInDay: tick })
+    this.world.snapshot(day)
+    this.walks.clear()
+    this.lastCommittedFrame = undefined
+    for (const student of this.students) {
+      const slept = student.schedule.at(-1)?.eventId === 'sleep_in_dorm'
+      const wake = this.personas.get(student.id).wakeTick
+      this.awaitingWake.add(student.id)
+      student.schedule = (initial && student.locale === student.dorm) || slept ? this.morningSleep(student, tick, wake) : []
+      student.activeStepIndex = 0
+      if (!initial) student.actionHistory = []
+    }
+    await this.activateSparse()
+  }
+
+  private thinking(agents: StudentKernelSnapshot[], summary: string) {
+    this.meta.barrierStatus = 'planning'
+    this.meta.barrierSummary = summary
+    this.meta.thinkingAgentIds = agents.map(s => s.id)
+    this.publishSnapshot()
+  }
+
+  private async dreams(agents: StudentKernelSnapshot[], advanceDay: boolean) {
+    this.thinking(agents, agents.map(s => s.name).join('、') + '正在梦里回顾这一天…')
+    await mapConcurrent(agents, this.config.maxConcurrency, async student => {
+      await this.dreamFor(student, this.meta.day, advanceDay)
+    })
+  }
+
+  private dreamFor(student: StudentKernelSnapshot, day: number, advanceDay: boolean) {
+    return dream_consolidate({ persona: this.personas.get(student.id), day,
+      memory: this.memory, relationships: this.relationships, client: this.sparsePlanner ? this.client : undefined, advanceDay })
+  }
+
+  private async finishNight() {
+    const day = this.meta.day
+    const sleepers = this.students.filter(s => s.schedule.at(-1)?.eventId === 'sleep_in_dorm')
+    for (const student of this.students) {
+      if (!sleepers.includes(student) && this.memory.active(student.id).day === day) this.memory.archiveDay(student.id, day)
+    }
+    if (sleepers.length) await this.dreams(sleepers, true)
+    if (this.sparsePlanner) await this.beginSparseDay(0, day + 1, false)
+    else await this.plan(this.students, 0, day + 1)
+    this.lastCommittedFrame = undefined
+  }
+
+  runNightlyDreams() {
+    return this.enqueue(async () => {
+      const fraction = this.clockFraction()
+      this.anchorAt(fraction)
+      try { await this.dreams(this.students, false) }
+      finally {
+        Object.assign(this.meta, { barrierStatus: 'ready', barrierSummary: '梦境整理完毕', thinkingAgentIds: [] })
+        this.anchorAt(fraction)
+        this.publishSnapshot()
+      }
+    })
+  }
+
+  private async decide(student: StudentKernelSnapshot, requestedDestination?: string) {
+    const ctx = this.plannerContext(student, requestedDestination)
+    const draft = new ScheduleTools(ctx, student.schedule)
+    const input: PlanningInput = { ...ctx, persona: this.personas.get(student.id), schedule: draft.schedule,
+      memory: this.memory.active(student.id), relationships: this.relationships.getRelationships(student.id), world: this.getWorldState() }
+    let attempts = 0
+    let errors: string[] = []
+    if (ctx.currTick < 135 && !requestedDestination) {
+      try {
+        const decide = this.awaitingWake.has(student.id) ? 'planWakeUp' : 'planGap'
+        const result = await this.sparsePlanner![decide](input, draft.execute)
+        attempts = result.attempts
+        errors = result.errors
+      } catch {
+        errors = ['规划器暂时不可用，已采用本地安排。']
+      }
+    }
+    if (!draft.schedule.some(step => step.startTick === ctx.currTick)) {
+      const steps = planFallbackSegment(ctx, draft.schedule, input.world.timetable)
+      const result = draft.execute('plan_schedule_segment', { steps })
+      if (!result.ok) throw new Error('本地日程未通过校验：' + result.message)
+    }
+    return { student, draft, attempts, errors }
+  }
+
+  /** The clock stays at this decision boundary until every student's private draft is ready. */
+  private async activateSparse(candidates = this.students, fraction = 0, requestedDestination?: string) {
+    this.anchorAt(fraction)
+    const tick = this.meta.tickInDay
+    for (const student of candidates) {
+      const chat = student.schedule.find(s => s.startTick === tick && s.eventId === 'initiate_chat')
+      if (!chat) continue
+      const available = campusEventRegistry.validateCall(chat.eventId, this.context(student, chat), chat.args)
+      if (!available.ok) {
+        this.memory.cancelStep(student.id, this.meta.day, chat, available.reason)
+        student.schedule = student.schedule.filter(s => s !== chat)
+      }
+    }
+    const needsPlan = candidates.filter(student =>
+      !student.schedule.some(s => s.startTick <= tick && tick < s.endTick))
+    this.checkpoint({ decisions: candidates.map(s => s.id), fraction, destination: requestedDestination })
+    if (needsPlan.length) {
+      this.thinking(needsPlan, needsPlan.map(s => s.name).join('、') + '正在思考接下来的安排…')
+      const decisions = await mapConcurrent(needsPlan, this.config.maxConcurrency, student => this.decide(student, requestedDestination))
+      for (const { student, draft, attempts, errors } of decisions) {
+        this.awaitingWake.delete(student.id)
+        this.commitEdits(student, draft)
+        student.validationAttempts = attempts
+        student.lastValidationErrors = errors.map(message => ({ stepIndex: -1, code: 'planning_feedback', message }))
+      }
+    }
+    const sleeping = candidates.filter(student => student.schedule.some(s =>
+      s.eventId === 'sleep_in_dorm' && s.startTick <= tick && tick < s.endTick) && this.memory.pendingDreamDays(student.id).length)
+    if (sleeping.length) {
+      this.thinking(sleeping, sleeping.map(s => s.name).join('、') + '在梦里回想前一天的事…')
+      await mapConcurrent(sleeping, this.config.maxConcurrency, async student => {
+        for (const day of this.memory.pendingDreamDays(student.id)) await this.dreamFor(student, day, false)
+      })
+    }
+    Object.assign(this.meta, { barrierStatus: 'ready', thinkingAgentIds: [], barrierSummary: '日程已就绪' })
+    for (const student of candidates) {
+      student.activeStepIndex = student.schedule.findIndex(step => step.startTick <= tick && tick < step.endTick)
+      this.startAction(student, fraction)
+      this.syncMemory(student)
+    }
+    this.settleStudents()
+    this.anchorAt(fraction)
+  }
+
+  private commitEdits(student: StudentKernelSnapshot, draft: ScheduleTools) {
+    for (const { step, reason } of draft.removed) this.memory.cancelStep(student.id, this.meta.day, step, reason)
+    student.schedule = draft.schedule
+  }
+
+  applyScheduleTool(id: string, name: string, args: unknown) {
+    return this.enqueue(() => {
+      if (!this.sparsePlanner) return { ok: false, covered: true, message: '原子日程工具需要启用分段规划。' }
+      const student = this.findStudent(id)
+      const active = student.schedule[student.activeStepIndex]
+      const draft = new ScheduleTools(this.plannerContext(student), student.schedule, active)
+      const result = draft.execute(name, args)
+      if (result.ok) {
+        this.commitEdits(student, draft)
+        student.activeStepIndex = student.schedule.indexOf(active)
+        this.syncMemory(student)
+        this.checkpoint()
+        this.publishSnapshot()
+      }
+      return result
+    })
   }
 
   private clockFraction() {
@@ -117,7 +465,10 @@ export class CampusSimulationEngine {
       this.walks.clear()
     }
     Object.assign(this.meta, { day, tickInDay: tick, barrierStatus: 'ready', barrierSummary: meta.barrierSummary })
-    for (const student of agents) this.startAction(student, fraction)
+    for (const student of agents) {
+      this.startAction(student, fraction)
+      this.syncMemory(student)
+    }
     this.settleStudents()
     this.lastCommittedFrame = undefined
     this.anchorAt(fraction)
@@ -217,6 +568,7 @@ export class CampusSimulationEngine {
     const event = campusEventRegistry.get(step.eventId)!
     const effects = event.effects
     const ctx = this.context(student, step)
+    this.world.observeSlot(student, step, this.meta.day, endTick, this.memory)
     ctx.applyNeeds({ hunger: effects?.hungerDeltaPerSlot, energy: effects?.energyDeltaPerSlot })
     event.handlers?.onTick?.(this.context(student, step), step.args, endTick - step.startTick, step.slots)
     if (endTick !== step.endTick) {
@@ -234,26 +586,45 @@ export class CampusSimulationEngine {
       this.walks.delete(student.id)
     }
     event.handlers?.onFinish?.(this.context(student, step), step.args)
+    this.world.finishStep(student, step, this.meta.day, this.memory)
     this.remember(student, step, walk ? `已抵达${this.localeName(walk.target)}` : `完成${step.note ?? event.name}`, endTick)
     student.activeStepIndex++
   }
 
   private async advanceOneTick() {
     const endTick = this.meta.tickInDay + 1
-    if (endTick === TICKS_PER_DAY) {
-      this.lastCommittedFrame = this.snapshot()
-      const nextStudents = structuredClone(this.students)
-      for (const student of nextStudents) this.consumeSlot(student, endTick)
-      await this.plan(nextStudents, 0, this.meta.day + 1)
-      this.publishSnapshot()
-      return
+    const midnight = endTick === TICKS_PER_DAY
+    if (midnight) this.lastCommittedFrame = this.snapshot()
+    // Make simultaneous publications visible to every reader, in either roster order.
+    const publishing = (student: StudentKernelSnapshot) =>
+      Number(student.schedule[student.activeStepIndex].eventId === 'post_campus_bulletin')
+    const finished: StudentKernelSnapshot[] = []
+    for (const student of [...this.students].sort((a, b) => publishing(b) - publishing(a))) {
+      if (student.schedule[student.activeStepIndex].endTick === endTick) finished.push(student)
+      this.consumeSlot(student, endTick)
     }
-    for (const student of this.students) this.consumeSlot(student, endTick)
-    this.meta.tickInDay = endTick
-    this.anchorAt(0)
-    const starting = this.students.filter(student => student.schedule[student.activeStepIndex].startTick === endTick)
-    for (const student of starting) this.startAction(student, 0)
-    if (starting.length) this.settleStudents()
+    if (midnight) {
+      for (const student of this.students) this.syncMemory(student)
+      this.checkpoint('midnight')
+      await this.finishNight()
+    } else {
+      this.meta.tickInDay = endTick
+      this.anchorAt(0)
+      if (finished.length) {
+        if (this.sparsePlanner) {
+          for (const student of finished) this.syncMemory(student, false)
+          await this.activateSparse(finished)
+        }
+        else {
+          for (const student of finished) {
+            this.startAction(student, 0)
+            this.syncMemory(student)
+          }
+          this.settleStudents()
+        }
+      }
+    }
+    this.checkpoint()
     this.publishSnapshot()
   }
 
@@ -274,6 +645,7 @@ export class CampusSimulationEngine {
     }
     const student = this.findStudent(id)
     const step = student.schedule[student.activeStepIndex]
+    if (this.sparsePlanner && !campusEventRegistry.get(step.eventId)?.interruptible) throw new Error('当前活动不可打断')
     const walk = this.walks.get(id)
     const ratio = walk ? this.walkRatio(walk, fraction) : 0
     // A fresh manual destination can replace a walk still at its door. A walk already on the road must finish first.
@@ -286,15 +658,27 @@ export class CampusSimulationEngine {
       const start = interrupted?.targetLocale ?? student.locale
       const needed = (interrupted?.remainingSlots ?? 0) + this.topology.slots_10min[start][destination]
       if (needed > TICKS_PER_DAY - this.meta.tickInDay) throw new Error('今天剩余时间不足以走到目的地')
+      if (this.sparsePlanner) {
+        const anchor = student.schedule[student.activeStepIndex + 1]
+        const latest = anchor ? anchor.startTick - this.topology.slots_10min[destination][anchor.locale] :
+          TICKS_PER_DAY - this.topology.slots_10min[destination][student.dorm] - 2
+        if (this.meta.tickInDay + needed > latest) throw new Error('绕行后赶不上接下来的安排')
+      }
     }
     campusEventRegistry.get(step.eventId)?.handlers?.onInterrupt?.(this.context(student, step), step.args, reason,
       this.meta.tickInDay - step.startTick)
     if (walk) student.position = this.positionOf(student, fraction).position
     student.interruptedTrip = interrupted
     this.remember(student, step, `打断${student.verb}，${reason}`)
-    await this.plan([student], this.meta.tickInDay, this.meta.day, { fraction, requestedDestination: destination })
+    if (this.sparsePlanner) {
+      this.memory.cancelStep(id, this.meta.day, step, reason)
+      student.schedule.splice(student.activeStepIndex, 1)
+      this.walks.delete(id)
+      await this.activateSparse([student], fraction, destination)
+    } else await this.plan([student], this.meta.tickInDay, this.meta.day, { fraction, requestedDestination: destination })
     this.say(student, interrupted ? `刚才${reason}，日程排好了，继续去${this.localeName(interrupted.targetLocale)}。`
       : `刚才${reason}，接下来的日程已经排好了。`)
+    this.checkpoint()
     this.publishSnapshot()
   }
 
@@ -370,7 +754,12 @@ export class CampusSimulationEngine {
       case 'reset_day': return this.enqueue(async () => {
         const tick = validStart(command.startTick ?? this.initialTick)
         this.lastCommittedFrame = this.snapshot()
-        await this.plan(this.freshStudents(), tick, 1)
+        for (const s of this.students) this.memory.resetDay(s.id, 1)
+        if (this.sparsePlanner) {
+          this.students = this.freshStudents()
+          await this.beginSparseDay(tick, 1, true)
+          this.checkpoint()
+        } else await this.plan(this.freshStudents(), tick, 1)
         this.publishSnapshot()
       })
       case 'set_speed': return this.enqueue(() => {
@@ -380,6 +769,7 @@ export class CampusSimulationEngine {
       })
       case 'set_weather': return this.enqueue(() => {
         this.weather = command.weather
+        this.checkpoint()
         this.publishSnapshot()
       })
       case 'speak': return this.enqueue(() => {

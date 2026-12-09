@@ -7,6 +7,8 @@ import type { CampusTopology } from './campusRoutes'
 import { WebSocketCampusBridge } from './wsCampusBridge'
 import { BASE_MS_PER_TICK, SLOT_MINUTES, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
 import { campusEventRegistry } from './events'
+import { element } from './handbook/controls'
+import { studentHandbook } from './handbook/student'
 import './sandbox.css'
 
 if (import.meta.env.DEV) {
@@ -19,12 +21,6 @@ if (import.meta.env.DEV) {
     'border-radius:99px', 'padding:6px 10px',
   ].join(';')
   document.querySelector('.campus-title')?.append(studioLink)
-}
-
-function element<T extends HTMLElement>(id: string): T {
-  const found = document.getElementById(id)
-  if (!found) throw new Error('缺少界面元素 ' + id)
-  return found as T
 }
 
 async function loadJson<T>(url: string): Promise<T> {
@@ -68,7 +64,7 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   const clock = (tick: number) => timeText(tick * meta.slotMinutes)
   element('kernel-clock').textContent = `第 ${meta.day} 天 · ${clock(meta.tickInDay)}`
   const planning = meta.barrierStatus === 'planning'
-  element('kernel-tick').textContent = planning ? '校验日程中…' : `帧 ${meta.tickInDay}/${meta.ticksPerDay}`
+  element('kernel-tick').textContent = planning ? '思考中…' : `帧 ${meta.tickInDay}/${meta.ticksPerDay}`
   const play = element<HTMLButtonElement>('play-pause')
   play.textContent = meta.running ? '⏸ 暂停' : '▶ 播放'
   play.disabled = planning && !meta.running
@@ -80,10 +76,11 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
     element<HTMLMeterElement>(stat).value = student[stat]
     element(stat + '-value').textContent = String(Math.round(student[stat]))
   }
-  const start = Math.max(0, student.activeStepIndex)
-  const active = student.schedule[student.activeStepIndex]
+  const current = student.schedule[student.activeStepIndex]
+  const active = current && current.startTick <= meta.tickInDay && current.endTick > meta.tickInDay ? current : undefined
+  const start = student.schedule.findIndex(step => step.endTick > meta.tickInDay)
   element('step-progress').textContent = active ? `${meta.tickInDay - active.startTick}/${active.slots} 帧` : ''
-  const steps = student.schedule.slice(start, start + 4).map((step, i) => {
+  const steps = (start < 0 ? [] : student.schedule.slice(start, start + 4)).map((step, i) => {
     const walking = step.eventId === 'move_to' || step.eventId === 'resume_move'
     const place = walking ? String(step.args.target_locale) : step.locale
     const verb = step.eventId === 'resume_move' ? '继续前往' : campusEventRegistry.get(step.eventId)?.visual.verb ?? step.eventId
@@ -127,7 +124,10 @@ function connectViewer(
   let meta: WorldMeta | undefined
   let kernelStudents: readonly StudentKernelSnapshot[] = []
 
+  const updateHandbook = studentHandbook(listeners.signal, locales)
+
   function showInspector() {
+    updateHandbook(bridge instanceof WebSocketCampusBridge && meta ? bridge : undefined, meta, selected, kernelStudents)
     renderInspector(meta, kernelStudents.find(s => s.id === selected), locales)
   }
 

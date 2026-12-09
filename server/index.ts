@@ -1,4 +1,6 @@
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
+import { Readable } from 'node:stream'
+import { DEFAULT_STATE_DIR } from './stateFiles'
 import { WebSocket, WebSocketServer } from 'ws'
 import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg } from '../src/shared/simContracts'
 import { CampusSimulationEngine } from './engine'
@@ -37,52 +39,172 @@ function parseCommand(input: string): ClientToServerMsg {
   }
 }
 
-const port = Number(process.env.PORT ?? 8789)
-if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT 必须是合法端口号')
-const startTick = process.env.START_TICK === undefined ? undefined : Number(process.env.START_TICK)
-const engine = await CampusSimulationEngine.create({ startTick })
-const http = createServer((req, res) => {
-  if (req.method === 'GET' && req.url === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-    res.end(JSON.stringify({ ok: true, ...engine.meta, studentCount: engine.students.length }))
-  } else {
-    res.writeHead(404)
-    res.end()
+function localViewer(origin: string | null) {
+  if (origin === null) return true
+  try {
+    const url = new URL(origin)
+    return ['http:', 'https:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  } catch {
+    return false
   }
-})
+}
 
-const sockets = new WebSocketServer({ server: http, maxPayload: 16 * 1024 })
-let firstViewer = true
-sockets.on('connection', socket => {
-  function send(message: ServerToClientMsg) {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
+async function jsonBody(request: Request): Promise<unknown> {
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+    throw new HttpError(415, '请发送 application/json 正文')
   }
-  const unsubscribe = engine.subscribe(send)
-  if (firstViewer) {
-    firstViewer = false
-    void engine.play()
+  const reader = request.body?.getReader()
+  if (!reader) throw new HttpError(400, '缺少 JSON 正文')
+  const chunks: Uint8Array[] = []
+  let size = 0
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > 256 * 1024) {
+      void reader.cancel()
+      throw new HttpError(413, 'JSON 正文过大')
+    }
+    chunks.push(value)
   }
-  socket.on('message', async (data, binary) => {
+  // Native parser errors can quote the request, including newly submitted API keys.
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+  catch { throw new HttpError(400, 'JSON 正文格式错误') }
+}
+
+/** The HTTP entry point uses this same router in production and in isolated kernel tests. */
+export async function handleCampusRequest(engine: CampusSimulationEngine, request: Request): Promise<Response> {
+  const origin = request.headers.get('origin')
+  const headers = new Headers({ 'Cache-Control': 'no-store', 'Vary': 'Origin' })
+  const json = (value: unknown, status = 200) => Response.json(value, { status, headers })
+  if (!localViewer(origin)) return json({ error: '请从本地校园查看器访问' }, 403)
+  if (origin) {
+    headers.set('Access-Control-Allow-Origin', origin)
+    headers.set('Access-Control-Allow-Methods', 'GET, PATCH, PUT, POST, OPTIONS')
+    headers.set('Access-Control-Allow-Headers', 'Content-Type')
+  }
+  const method = request.method
+  const path = new URL(request.url).pathname
+  try {
+    if (method === 'OPTIONS') return new Response(null, { status: 204, headers })
+    if (method === 'GET') {
+      switch (path) {
+        case '/health': return json({ ok: true, ...engine.meta, studentCount: engine.students.length })
+        case '/api/world/state': return json(engine.getWorldState())
+        case '/api/students': return json(engine.getStudents())
+        case '/api/relationships': return json(engine.getRelationships())
+        case '/api/llm/config': return json(engine.getLlmConfig())
+      }
+    }
+    const student = /^\/api\/students\/([^/]+)\/(persona|memory)$/.exec(path)
+    if (student) {
+      const [, id, section] = student
+      if (!engine.students.some(s => s.id === id)) return json({ error: '找不到这位同学' }, 404)
+      if (method === 'GET' && section === 'memory') return json(engine.getStudentMemory(id))
+      if (method === 'PATCH' && section === 'persona') return json(await engine.updatePersona(id, await jsonBody(request)))
+    }
+    if (method === 'PUT' && path === '/api/llm/config') return json(await engine.updateLlmConfig(await jsonBody(request)))
+    if (method === 'POST' && path === '/api/dev/dream') {
+      await engine.runNightlyDreams()
+      return json({ ok: true })
+    }
+    return json({ error: '接口不存在' }, 404)
+  } catch (error) {
+    if (error instanceof HttpError) return json({ error: error.message }, error.status)
+    // The config parser and persona validator return field-level, key-free feedback.
+    return json({ error: error instanceof Error ? error.message : '请求未完成' }, 400)
+  }
+}
+
+function asRequest(req: IncomingMessage) {
+  const headers = new Headers()
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) for (const v of value) headers.append(name, v)
+    else if (value !== undefined) headers.set(name, value)
+  }
+  const stream = req.method === 'GET' || req.method === 'HEAD' ? undefined : {
+    body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' as const,
+  }
+  return new Request(new URL(req.url ?? '/', 'http://127.0.0.1'), { method: req.method, headers, ...stream })
+}
+
+async function startServer() {
+  const port = Number(process.env.PORT ?? 8789)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT 必须是合法端口号')
+  const startTick = process.env.START_TICK === undefined ? undefined : Number(process.env.START_TICK)
+  const stateDir = process.env.CAMPUS_STATE_DIR ?? DEFAULT_STATE_DIR
+  const engine = CampusSimulationEngine.start({ startTick, sparse: true, stateDir })
+  const http = createServer(async (req, res) => {
     try {
-      if (binary) throw new Error('请发送 JSON 文本命令')
-      await engine.dispatch(parseCommand(data.toString()))
-    } catch (error) {
-      send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+      const result = await handleCampusRequest(engine, asRequest(req))
+      res.writeHead(result.status, Object.fromEntries(result.headers))
+      res.end(await result.text())
+    } catch {
+      res.writeHead(400)
+      res.end()
     }
   })
-  socket.on('error', () => socket.terminate())
-  socket.once('close', unsubscribe)
-})
-http.listen(port, '127.0.0.1', () => {
-  const address = http.address()
-  if (address && typeof address !== 'string') console.log(`校园内核已就绪 ws://127.0.0.1:${address.port}`)
-})
 
-function shutdown() {
-  engine.dispose()
-  for (const socket of sockets.clients) socket.terminate()
-  sockets.close()
-  http.close()
+  const sockets = new WebSocketServer({ server: http, maxPayload: 16 * 1024,
+    verifyClient: (info: { origin: string }) => localViewer(info.origin || null) })
+  let firstViewer = true
+  sockets.on('connection', socket => {
+    function send(message: ServerToClientMsg) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+    }
+    const unsubscribe = engine.subscribe(send)
+    if (firstViewer) {
+      firstViewer = false
+      void engine.play().catch(() => send({ type: 'error', message: '校园时钟启动失败' }))
+    }
+    socket.on('message', async (data, binary) => {
+      try {
+        if (binary) throw new Error('请发送 JSON 文本命令')
+        await engine.dispatch(parseCommand(data.toString()))
+      } catch (error) {
+        send({ type: 'error', message: error instanceof Error && !(error instanceof SyntaxError) ? error.message : '命令格式错误' })
+      }
+    })
+    socket.on('error', () => socket.terminate())
+    socket.once('close', unsubscribe)
+  })
+  http.once('error', (error: NodeJS.ErrnoException) => {
+    console.error(`校园内核无法监听端口 ${port}（${error.code ?? '监听失败'}）`)
+    process.exitCode = 1
+    shutdown()
+  })
+  http.listen(port, '127.0.0.1', () => {
+    const address = http.address()
+    if (address && typeof address !== 'string') console.log(`校园内核已就绪 ws://127.0.0.1:${address.port}`)
+  })
+
+  let closed = false
+  function shutdown() {
+    if (closed) return
+    closed = true
+    engine.dispose()
+    for (const socket of sockets.clients) socket.terminate()
+    sockets.close()
+    http.close()
+  }
+  process.once('SIGINT', shutdown)
+  process.once('SIGTERM', shutdown)
+  try {
+    await engine.ready()
+  } catch {
+    shutdown()
+    throw new Error('校园内核初始化失败')
+  }
 }
-process.once('SIGINT', shutdown)
-process.once('SIGTERM', shutdown)
+
+if (import.meta.main) {
+  try { await startServer() }
+  catch {
+    console.error('校园内核初始化失败，请检查本地配置与存档。')
+    process.exitCode = 1
+  }
+}

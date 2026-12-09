@@ -12,10 +12,11 @@
     "dev": "vite",
     "map": "node scripts/build-campus-map.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
     "preview": "vite preview",
     "server": "tsx server/index.ts",
-    "test:kernel": "node --import tsx --test server/tests/kernel.test.ts"
+    "test:kernel": "node --import tsx --test server/tests/*.test.ts",
+    "test": "pnpm test:kernel"
   },
   "dependencies": {
     "three": "0.185.1",

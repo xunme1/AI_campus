@@ -128,3 +128,52 @@ export class MockPlanner implements PlannerPort {
     return schedule
   }
 }
+
+/** Deterministic offline decision for one open window. A future commitment always gets its walk. */
+export function planFallbackSegment(ctx: PlannerContext, schedule: readonly ScheduleStep[],
+    courses: readonly { targetStudentIds: string[]; startTick: number; endTick: number; courseName: string }[] = []): ScheduleStep[] {
+  const cursor = new ScheduleCursor(ctx)
+  cursor.resumeTrip()
+  if (ctx.requestedDestination) cursor.moveTo(ctx.requestedDestination)
+  if (cursor.steps.length) return cursor.steps
+
+  const anchor = schedule.find(step => step.startTick >= ctx.currTick)
+  if (anchor) {
+    cursor.moveTo(anchor.locale)
+    cursor.fillUntil(Math.min(anchor.startTick, cursor.tick + 9), '提前到附近，顺便整理一下笔记。')
+    return cursor.steps
+  }
+
+  if (ctx.currTick >= 135) {
+    cursor.moveTo(ctx.student.dorm)
+    if (cursor.tick === TICKS_PER_DAY - 1 && cursor.locale === ctx.student.dorm) {
+      cursor.steps.push({ startTick: cursor.tick, endTick: TICKS_PER_DAY, slots: 1,
+        locale: cursor.locale, eventId: 'sleep_in_dorm', args: { slots: 1 }, note: '睡到明早' })
+    } else cursor.fillUntil(TICKS_PER_DAY)
+    return cursor.steps
+  }
+  const end = Math.min(ctx.currTick + 12, 135)
+  const upcoming = courses.find(course => course.targetStudentIds.includes(ctx.student.id) &&
+    course.endTick - Math.max(course.startTick, cursor.tick + ctx.topology.slots_10min[cursor.locale][classroom]) >= 2 &&
+    course.startTick < end)
+  const meal = [[42, 54], [66, 81], [102, 117]].find(([start, stop]) => ctx.currTick >= start && ctx.currTick < stop &&
+    !schedule.some(s => s.eventId === 'eat_at_canteen' && s.startTick >= start && s.startTick < stop))
+  if (meal && (!upcoming || ctx.currTick + ctx.topology.slots_10min[cursor.locale][canteen] + 2 +
+      ctx.topology.slots_10min[canteen][classroom] <= upcoming.startTick)) {
+    cursor.moveTo(canteen)
+    cursor.append('eat_at_canteen', {}, '去窗口看看今天吃什么')
+  } else if (upcoming) {
+    cursor.moveTo(classroom)
+    cursor.fillUntil(upcoming.startTick, '提前翻翻讲义。')
+    cursor.append('attend_class', { slots: Math.min(6, upcoming.endTick - cursor.tick) }, upcoming.courseName)
+  } else {
+    const places = [library, cafe, field, 'outdoor_plaza_01']
+    const index = Number(ctx.student.id.slice(-2)) + Math.floor(ctx.currTick / 10) + ctx.day
+    const place = places[index % places.length]
+    const activity = place === library ? 'study_in_library' : place === cafe ? 'drink_at_cafe' :
+      place === field ? 'jog_at_sports_field' : 'read_bulletin_board'
+    visit(cursor, end, { locale: place, eventId: activity, duration: 4, note: '课余安排', after: '收拾一下，想想接下来去哪。' })
+  }
+  if (!cursor.steps.length) cursor.fillUntil(end)
+  return cursor.steps
+}

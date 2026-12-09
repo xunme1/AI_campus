@@ -1,0 +1,175 @@
+import { isIPv4 } from 'node:net'
+import type { OpenAIFunctionTool } from '../../src/events/types'
+import type { LlmConfigStore, LlmProviderConfig } from './config'
+import { jsonToolInstructions } from './prompts'
+
+interface WireToolCall {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+export type ChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+export interface CompletionRequest {
+  messages: ChatMessage[]
+  tools?: OpenAIFunctionTool[]
+}
+
+export interface Completion {
+  calls: { id: string; name: string; args: unknown }[]
+  json: unknown
+  assistant: Extract<ChatMessage, { role: 'assistant' }>
+}
+
+type ErrorCode = 'unconfigured' | 'missing_key' | 'http' | 'timeout' | 'network' | 'invalid_response'
+
+export class LlmError extends Error {
+  constructor(readonly code: ErrorCode, message: string, readonly status?: number) {
+    super(message)
+    this.name = 'LlmError'
+  }
+}
+
+class Semaphore {
+  private active = 0
+  private readonly waiting: (() => void)[] = []
+
+  constructor(private readonly limit: () => number) {}
+
+  async run<T>(work: () => Promise<T>): Promise<T> {
+    await new Promise<void>(resolve => {
+      this.waiting.push(resolve)
+      this.admit()
+    })
+    try { return await work() }
+    finally { this.active--; this.admit() }
+  }
+
+  private admit() {
+    while (this.waiting.length && this.active < this.limit()) {
+      this.active++
+      this.waiting.shift()!()
+    }
+  }
+}
+
+function parseJson(text: string): unknown {
+  const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i)
+  try { return JSON.parse(fenced?.[1] ?? text) }
+  catch { throw new LlmError('invalid_response', '回复不是有效的 JSON。') }
+}
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
+}
+
+function readCompletion(value: unknown): Completion {
+  const choices = object(value)?.choices
+  const message = Array.isArray(choices) ? object(object(choices[0])?.message) : undefined
+  const content = typeof message?.content === 'string' ? message.content : null
+  const wire: WireToolCall[] = []
+  const calls: Completion['calls'] = []
+  if (Array.isArray(message?.tool_calls)) {
+    for (const value of message.tool_calls) {
+      const call = object(value)
+      const fn = object(call?.function)
+      if (typeof fn?.name !== 'string' || typeof fn.arguments !== 'string') {
+        throw new LlmError('invalid_response', '工具调用缺少函数名或 JSON 参数。')
+      }
+      const id = typeof call?.id === 'string' ? call.id : `call_${calls.length + 1}`
+      calls.push({ id, name: fn.name, args: parseJson(fn.arguments) })
+      wire.push({ id, type: 'function', function: { name: fn.name, arguments: fn.arguments } })
+    }
+  }
+  if (calls.length) return { calls, json: null, assistant: { role: 'assistant', content, tool_calls: wire } }
+  if (!content) throw new LlmError('invalid_response', '模型回复中没有工具调用或 JSON 内容。')
+  return { calls, json: parseJson(content), assistant: { role: 'assistant', content } }
+}
+
+/** A provider that doesn't implement the tool roles receives the same conversation as text. */
+function messagesForJson(request: CompletionRequest): ChatMessage[] {
+  const messages = request.messages.map((message): ChatMessage => {
+    if (message.role === 'assistant' && message.tool_calls) {
+      return { role: 'assistant', content: JSON.stringify(message.tool_calls.map(call => call.function)) }
+    }
+    if (message.role === 'tool') return { role: 'user', content: message.content }
+    return message
+  })
+  return [...messages, { role: 'user', content: jsonToolInstructions(request.tools!) }]
+}
+
+function keylessLocal(url: string) {
+  const host = new URL(url).hostname.toLowerCase()
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '[::1]') return true
+  if (!isIPv4(host)) return false
+  const [a, b] = host.split('.').map(Number)
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+export class OpenAiCompatibleClient {
+  private readonly semaphore: Semaphore
+  private readonly fetchImpl: typeof fetch
+
+  constructor(readonly config: LlmConfigStore, { fetchImpl = fetch }: { fetchImpl?: typeof fetch } = {}) {
+    this.fetchImpl = fetchImpl
+    this.semaphore = new Semaphore(() => config.maxConcurrency)
+  }
+
+  complete(studentId: string, request: CompletionRequest): Promise<Completion> {
+    return this.semaphore.run(async () => {
+      const provider = this.config.resolve(studentId)
+      if (!provider) throw new LlmError('unconfigured', '尚未启用该同学的模型服务。')
+      if (!provider.apiKey && !keylessLocal(provider.baseUrl)) throw new LlmError('missing_key', '模型服务缺少 API 密钥。')
+      const signal = AbortSignal.timeout(provider.timeoutMs ?? 20_000)
+      // The race also releases a slot when a custom transport ignores the signal.
+      let abort!: () => void
+      const timeout = new Promise<never>((_, reject) => {
+        abort = () => reject(new LlmError('timeout', '模型服务响应超时。'))
+        signal.addEventListener('abort', abort, { once: true })
+      })
+      try {
+        return await Promise.race([this.request(provider, request, signal), timeout])
+      } catch (error) {
+        if (signal.aborted) throw new LlmError('timeout', '模型服务响应超时。')
+        if (error instanceof LlmError) throw error
+        throw new LlmError('network', '暂时无法连接模型服务。')
+      } finally { signal.removeEventListener('abort', abort) }
+    })
+  }
+
+  private async request(provider: LlmProviderConfig, request: CompletionRequest, signal: AbortSignal) {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`
+    const send = (messages: ChatMessage[], tools?: OpenAIFunctionTool[]) => this.fetchImpl(
+      provider.baseUrl.replace(/\/$/, '') + '/chat/completions',
+      { method: 'POST', headers, signal, redirect: 'error', body: JSON.stringify({
+        model: provider.model, messages, temperature: provider.temperature, max_tokens: provider.maxTokens,
+        ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
+      }) },
+    )
+    let response = await send(request.messages, request.tools)
+    if (!response.ok && request.tools?.length && [400, 422, 501].includes(response.status)) {
+      await response.body?.cancel()
+      response = await send(messagesForJson(request))
+    }
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new LlmError('http', `模型服务返回 HTTP ${response.status}。`, response.status)
+    }
+    const reply = readCompletion(parseJson(await response.text()))
+    // Check decoded tool arguments and JSON as well as assistant text: a proxy can echo credentials.
+    if (provider.apiKey) {
+      const encoded = JSON.stringify(provider.apiKey)
+      const literal = provider.apiKey.length > 4 ? encoded.slice(1, -1) : encoded
+      const output = JSON.stringify(reply)
+      if (output.includes(literal) || output.includes('Bearer ' + provider.apiKey)) {
+        throw new LlmError('invalid_response', '模型服务返回了无效的响应内容。')
+      }
+    }
+    return reply
+  }
+}

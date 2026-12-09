@@ -8,7 +8,7 @@
 
 </div>
 
-A standalone HD-2D university sandbox. Six students share a walkable campus with private dorm rooms, a classroom, a library, a dining hall, a café, a running track and a lakeshore. The Three.js scene and camera run in the browser. An optional deterministic Node.js kernel plans and simulates the six students. The viewer also works as a standalone offline demo.
+A standalone HD-2D university sandbox. Six students share a walkable campus with private dorm rooms, a classroom, a library, a dining hall, a café, a running track and a lakeshore. The Three.js scene and camera run in the browser. The optional Node.js kernel lets each student plan with a local routine or an OpenAI-compatible model. The viewer also runs as a standalone offline demo.
 
 ## Run locally
 
@@ -24,9 +24,17 @@ pnpm dev
 
 Open the URL printed by Vite in a browser with WebGL 2. The viewer connects to `ws://127.0.0.1:8789` and falls back to the offline demo if the connection is unavailable. Set `PORT` to change the server port and use `?ws=ws://127.0.0.1:PORT` on the viewer URL. `GET /health` reports the kernel clock and planning status.
 
-Day 1 starts at 07:30 (tick 45). To start at midnight or 07:00, run `START_TICK=0 pnpm run server` or `START_TICK=42 pnpm run server`. Playback begins when the first viewer connects. The campus handbook controls the shared clock, speed and weather. Select a student to see needs, upcoming steps and recent actions. Use **测试打断重排** during a walk to see the remaining route resume.
+A new campus starts at 07:30 (tick 45). Run `START_TICK=0 pnpm run server` to start a new campus at midnight. The server resumes existing state from `.local/world_state/`. To try another starting time with a separate save, set `CAMPUS_STATE_DIR` to a new directory inside this project.
 
-Run `pnpm test:kernel` for the kernel suite, `pnpm typecheck` for both client and server, and `pnpm build` for the static viewer. Serve `dist/` at the web root or inspect it with `pnpm preview`.
+Playback begins when the first viewer connects. In **校园手册**, select a student and switch between **日程**, **记忆与梦境**, and **关系与人设** to inspect plans, experiences, dreams and classmates, or edit the student's persona. **模型配置** sets up named providers, a campus default and individual assignments. **测试打断重排** during a walk lets you watch the remaining route resume.
+
+### Model configuration
+
+To use a local OpenAI-compatible server, point `LLM_BASE_URL` at its API root (for example `http://127.0.0.1:11434/v1`) and set `LLM_MODEL` to a model that server has loaded. Loopback endpoints can run keyless. For a hosted endpoint, set `LLM_API_KEY` as well. Setting `OPENAI_API_KEY` alone registers an OpenAI default. `LLM_MAX_CONCURRENCY` sets the initial shared request limit (default 3).
+
+The server loads `llm-config.json` from the state directory on startup. Saved settings take precedence. Each provider has an `id`, `name`, `baseUrl` and `model`. To keep a secret in an environment variable, set the provider's `apiKeyEnv` in this local file and export the named variable before starting the server. The handbook saves edits through `PUT /api/llm/config`. It shows a masked key preview and preserves the stored key when you leave the field blank for the same provider ID and URL. Enter a new credential when changing the service URL. `studentProviders` maps student IDs such as `student_01` to provider IDs. Unassigned students use `defaultProviderId`. Selecting local planning as the default keeps unassigned students on deterministic routines.
+
+Run `pnpm test:kernel` for the Stage 1 and Stage 2 suites, including provider routing with mocked network requests and persistence in isolated state directories. Run `pnpm typecheck` for both client and server and `pnpm build` for the static viewer. Serve `dist/` at the web root or inspect it with `pnpm preview`.
 
 ## Explore
 
@@ -49,9 +57,11 @@ Run the validator from its upstream working directory so it can read its own `co
 
 ## Kernel and transport
 
-A day has 144 ten-minute ticks. Each step occupies a half-open interval ending at or before tick 144. The kernel validates all six schedules before running the day, using the shared event registry and the topology’s `slots_10min` matrix. The planner receives structured errors on retry. After the attempt limit, the validator repairs the schedule and validates it again.
+A day has 144 ten-minute ticks. The server asks for a short segment at wake-up and whenever the student reaches an open gap. The class timetable guides those decisions. The kernel records actual attendance and checks each proposed segment against event durations, walking times and commitments already on the calendar. It returns validation feedback to the planner for up to three attempts. If a provider is unconfigured or unavailable, or a segment still fails validation, a deterministic local planner supplies the next segment.
 
-`src/shared/simContracts.ts` defines the planner interface, schedule, world metadata and wire messages. To supply another planner, pass a `PlannerPort` to `CampusSimulationEngine.create({ planner })`. The default planner runs locally with deterministic student routines.
+Students sleeping at midnight continue to their own wake time. Overnight consolidation archives the previous day's schedule and experiences, writes a short dream summary, and updates directional relationship memories. The next planning prompt includes recent dream summaries and today's experiences.
+
+The shared schedule and wire contracts live in `src/shared/simContracts.ts`. `CampusSimulationEngine.create({ planner })` accepts a Stage 1 full-day `PlannerPort` or a Stage 2 `SparsePlannerPort` with `planWakeUp` and `planGap`. The student instructions, context formatters and schedule tool definitions are in `server/llm/prompts.ts`.
 
 `src/wsCampusBridge.ts` delivers full snapshots at clock or command boundaries and smaller display frames during walks. Frame sequence numbers order transport updates. Only `WorldMeta.tickInDay` advances the simulation clock. Both bridges use `src/campusRoutes.ts` to support the same campus geometry.
 

@@ -1,0 +1,237 @@
+import type { PublicLlmConfig } from '../../server/llm/config'
+import type { CampusSimulationEngine } from '../../server/engine'
+import type { StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
+import type { StudentPersona } from '../shared/students'
+import type { WebSocketCampusBridge } from '../wsCampusBridge'
+import { element, errorText, feedback, providerOptions } from './controls'
+import { modelSettings } from './models'
+
+type Memory = ReturnType<CampusSimulationEngine['getStudentMemory']>
+type Tab = 'schedule' | 'memory' | 'persona'
+const tabs: readonly Tab[] = ['schedule', 'memory', 'persona']
+const personaFields = ['personality', 'hobbies', 'habits', 'speakingStyle', 'bio', 'customNotes'] as const
+
+function records(lines: { label: string; text: string }[], empty: string) {
+  if (!lines.length) {
+    const p = document.createElement('p')
+    p.className = 'handbook-empty'
+    p.textContent = empty
+    return p
+  }
+  const ul = document.createElement('ul')
+  ul.className = 'handbook-records'
+  for (const row of lines) {
+    const li = document.createElement('li')
+    const small = document.createElement('small')
+    small.textContent = row.label
+    const p = document.createElement('p')
+    p.textContent = row.text
+    li.append(small, p)
+    ul.append(li)
+  }
+  return ul
+}
+
+function renderMemories(memory: Memory, locales: Map<string, string>, peers: readonly StudentKernelSnapshot[]) {
+  const heading = (title: string) => {
+    const h = document.createElement('h3')
+    h.textContent = title
+    return h
+  }
+  const when = (tick: number, locale: string) => {
+    const hour = String(Math.floor(tick / 6)).padStart(2, '0')
+    return `${hour}:${String(tick % 6 * 10).padStart(2, '0')} · ${locales.get(locale) ?? locale}`
+  }
+  element('panel-memory').replaceChildren(
+    heading('今日见闻'), records([...memory.environmentMemories].reverse().map(m =>
+      ({ label: when(m.tick, m.locale), text: m.summary })), '今天还没有校园见闻。'),
+    heading('同学对话'), records([...memory.dialogueMemories].reverse().map(m => ({
+      label: when(m.tick, m.locale) + ' · ' + m.peerIds.map(id => peers.find(p => p.id === id)?.name ?? id).join('、'),
+      text: [m.summary, ...m.lines].join('\n'),
+    })), '今天还没有对话记录。'),
+    heading('梦境手记'), records([...memory.dreamSummaries].reverse().map(d => ({
+      label: `第 ${d.nightOfDay} 天夜里`,
+      text: [d.summary, ...d.fuzzyHighlights.map(h => '· ' + h), ...d.unresolvedWishes.map(w => '还想做：' + w)].join('\n'),
+    })), '过夜后会留下梦境。'))
+}
+
+export function studentHandbook(signal: AbortSignal, locales: Map<string, string>) {
+  const options = { signal }
+  const personaForm = element<HTMLFormElement>('persona-form')
+  const routing = element<HTMLFormElement>('routing-form')
+  const provider = routing.elements.namedItem('provider') as HTMLSelectElement
+  let remote: WebSocketCampusBridge | undefined
+  let meta: WorldMeta | undefined
+  let selected: StudentKernelSnapshot | undefined
+  let students: readonly StudentKernelSnapshot[] = []
+  let tab: Tab = 'schedule'
+  let revision = 0
+  let lastRead = -1
+  let loadingMemory = false
+  let scope = new AbortController()
+  let config: PublicLlmConfig | undefined
+  let personaKey = ''
+
+  function showRouting(next: PublicLlmConfig) {
+    config = next
+    if (selected) providerOptions(provider, next.providers, next.studentProviders[selected.id] ?? '', '跟随默认服务')
+    routing.hidden = false
+  }
+  const updateModels = modelSettings(signal, next => {
+    showRouting(next)
+    feedback('模型配置已保存')
+  })
+
+  const personaInput = (key: string) => personaForm.elements.namedItem(key) as HTMLInputElement | HTMLTextAreaElement
+  function showPersona(persona: StudentPersona, reset: boolean) {
+    const key = JSON.stringify(persona)
+    if (!reset && key === personaKey) return
+    personaKey = key
+    for (const name of personaFields) {
+      const field = personaInput(name)
+      const value = name === 'hobbies' ? persona.hobbies.join('、') : persona[name] ?? ''
+      if (reset || field.value === field.defaultValue) field.value = value
+      field.defaultValue = value
+    }
+  }
+
+  function resetScope() {
+    scope.abort()
+    scope = new AbortController()
+    lastRead = -1
+    loadingMemory = false
+    personaKey = ''
+    feedback('')
+    element('panel-memory').textContent = '读取记忆中…'
+    element('relationship-list').textContent = '读取关系中…'
+    routing.hidden = true
+  }
+
+  function readConfig() {
+    if (!remote || !selected) return
+    const request = scope.signal
+    void remote.request<PublicLlmConfig>('/api/llm/config', 'GET', undefined, request).then(result => {
+      if (!request.aborted) showRouting(result)
+    }).catch(error => { if (!request.aborted) feedback(errorText(error)) })
+  }
+
+  async function readMemory() {
+    if (!remote || !selected || !meta || tab === 'schedule' || loadingMemory) return
+    if (lastRead === revision) return
+    lastRead = revision
+    loadingMemory = true
+    const request = scope.signal
+    try {
+      const m = await remote.request<Memory>('/api/students/' + selected.id + '/memory', 'GET', undefined, request)
+      if (request.aborted) return
+      if (tab === 'memory') renderMemories(m, locales, students)
+      else element('relationship-list').replaceChildren(records(Object.values(m.relationships).map(r => ({
+        label: `${r.targetName} · ${r.tag} · 熟悉 ${r.familiarity} · 好感 ${r.affinity}`, text: r.memo,
+      })), '暂时没有同学关系。'))
+    } catch (error) {
+      if (!request.aborted) element(tab === 'memory' ? 'panel-memory' : 'relationship-list').textContent = errorText(error)
+    } finally {
+      if (!request.aborted) {
+        loadingMemory = false
+        void readMemory() // Pick up a snapshot that arrived during this request.
+      }
+    }
+  }
+
+  function selectTab(next: Tab) {
+    if (next === tab) return
+    tab = next
+    resetScope()
+    for (const name of tabs) {
+      const active = name === tab
+      element('panel-' + name).hidden = !active
+      const control = element('tab-' + name)
+      control.setAttribute('aria-selected', String(active))
+      control.tabIndex = active ? 0 : -1
+    }
+    if (tab === 'persona' && selected?.persona) {
+      showPersona(selected.persona, true)
+      readConfig()
+    }
+    void readMemory()
+  }
+  for (const [index, name] of tabs.entries()) {
+    const button = element('tab-' + name)
+    button.addEventListener('click', () => selectTab(name), options)
+    button.addEventListener('keydown', e => {
+      const i = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[e.key]
+      if (i === undefined) return
+      e.preventDefault()
+      const next = tabs[(i + tabs.length) % tabs.length]
+      selectTab(next)
+      element('tab-' + next).focus()
+    }, options)
+  }
+  async function save(form: HTMLFormElement, write: () => Promise<void>) {
+    const button = form.querySelector<HTMLButtonElement>('[type=submit]')!
+    button.disabled = true
+    const current = scope.signal
+    try {
+      await write()
+      if (!current.aborted) feedback('已保存')
+    } catch (error) {
+      if (!current.aborted) feedback(errorText(error))
+    } finally {
+      button.disabled = false
+    }
+  }
+  personaForm.addEventListener('submit', event => {
+    event.preventDefault()
+    if (!selected || !remote) return
+    const id = selected.id
+    const bridge = remote
+    const patch = Object.fromEntries(personaFields.map(key => {
+      const value = personaInput(key).value.trim()
+      return [key, key === 'hobbies' ? value.split(/[、，,\n]/).map(s => s.trim()).filter(Boolean) : value]
+    }))
+    void save(personaForm, async () => {
+      const result = await bridge.request<StudentPersona>('/api/students/' + id + '/persona', 'PATCH', patch)
+      if (selected?.id === id) showPersona(result, true)
+    })
+  }, options)
+  routing.addEventListener('submit', event => {
+    event.preventDefault()
+    if (!selected || !remote || !config) return
+    const id = selected.id
+    const bridge = remote
+    const binding = provider.value
+    void save(routing, async () => {
+      const next = await bridge.request<PublicLlmConfig>('/api/llm/config')
+      if (binding) next.studentProviders[id] = binding
+      else delete next.studentProviders[id]
+      const result = await bridge.request<PublicLlmConfig>('/api/llm/config', 'PUT', next)
+      if (selected?.id === id) showRouting(result)
+    })
+  }, options)
+  signal.addEventListener('abort', () => scope.abort(), { once: true })
+
+  return (bridge: WebSocketCampusBridge | undefined, next: WorldMeta | undefined,
+    id: string, peers: readonly StudentKernelSnapshot[]) => {
+    const student = peers.find(p => p.id === id)
+    const changed = remote !== bridge || selected?.id !== student?.id
+    const changedProvider = selected?.providerId !== student?.providerId
+    if (next !== meta) revision++
+    remote = bridge
+    selected = student
+    students = peers
+    meta = next
+    updateModels(bridge, peers)
+    if (changed) resetScope()
+    const banner = element('thinking-banner')
+    banner.hidden = !next || next.barrierStatus !== 'planning'
+    if (next && !banner.hidden) {
+      const names = peers.filter(p => next.thinkingAgentIds?.includes(p.id)).map(p => p.name)
+      banner.textContent = next.barrierSummary || (names.join('、') || '同学们') + '正在思考接下来的安排…'
+    }
+    if (tab === 'persona' && student?.persona) {
+      showPersona(student.persona, changed)
+      if (changed || changedProvider) readConfig()
+    }
+    void readMemory()
+  }
+}

@@ -1,5 +1,7 @@
 import type { CampusTopology } from '../campusRoutes'
 import type { CampusWeather, CampusWorldFrame, StudentFrame } from './protocol'
+import type { StudentPersona } from './students'
+export type { StudentPersona } from './students'
 
 export const SLOT_MINUTES = 10
 export const TICKS_PER_DAY = 144
@@ -52,6 +54,8 @@ export interface SocialRelation {
 }
 
 export interface StudentKernelSnapshot extends StudentFrame {
+  persona?: StudentPersona
+  providerId?: string
   verb: string
   hunger: number
   energy: number
@@ -72,6 +76,7 @@ export interface WorldMeta {
   msPerTick: number
   barrierStatus: 'ready' | 'planning'
   barrierSummary: string
+  thinkingAgentIds?: string[]
 }
 
 export interface PlannerContext {
