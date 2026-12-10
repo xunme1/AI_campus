@@ -1,6 +1,7 @@
 import { campusEventRegistry, type OpenAIFunctionTool } from '../../src/events'
 import type { StudentPersona } from '../../src/shared/students'
-import type { PlannerContext, ScheduleStep } from '../../src/shared/simContracts'
+import type { PlannerContext, ScheduleStep, SocialAppointmentSummary } from '../../src/shared/simContracts'
+import type { ChatLine } from '../socialStore'
 import type { StudentMemory } from '../memoryStore'
 import type { Relationship } from '../relationships'
 import type { PublicWorldState } from '../worldState'
@@ -15,6 +16,7 @@ export interface PlanningInput extends PlannerContext {
   memory: PersonalMemory
   relationships: Relationships
   world: PublicWorldState
+  appointments?: SocialAppointmentSummary[]
 }
 
 interface DreamInput {
@@ -165,7 +167,9 @@ function walkingGuide(input: PlanningInput): string {
 }
 
 function eventMenu(): string {
-  return campusEventRegistry.listAll().map(event => {
+  const shared = new Set(campusEventRegistry.listPairActivities().filter(event =>
+    event.scope.kind === 'locales' && (event.scope.maxParticipants ?? 2) >= 2).map(event => event.id))
+  return campusEventRegistry.listAll().filter(event => event.id !== 'propose_social_event' && !shared.has(event.id)).map(event => {
     const { timing, scope } = event
     const duration = timing.kind === 'fixed' ? `固定 ${timing.slots} 帧` : timing.kind === 'bounded'
       ? `可变 args.slots=${timing.minSlots}～${timing.maxSlots}` : timing.description
@@ -184,7 +188,8 @@ function nextWindow(input: PlanningInput): string {
   const available = anchor.startTick - input.currTick
   const travel = input.topology.slots_10min[input.currLocale]?.[anchor.locale]
   const travelHint = Number.isInteger(travel) && travel > 0 ? `（从当前地点过去需要 ${travel} 帧）` : ''
-  return `从第 ${input.currTick} 帧（${clock(input.currTick)}）到第 ${anchor.startTick} 帧（${clock(anchor.startTick)}）共有 ${available} 帧空档。届时你排了在 ${localeNameOf(input, anchor.locale)}(${anchor.locale}) 执行 ${anchor.eventId}${travelHint}，请留足路程，或先用工具调整/取消它。`
+  const reminder = anchor.args.appointment_id ? '请预留步行时间，按时赴约。' : '请留足路程，或先用工具调整/取消它。'
+  return `从第 ${input.currTick} 帧（${clock(input.currTick)}）到第 ${anchor.startTick} 帧（${clock(anchor.startTick)}）共有 ${available} 帧空档。届时你排了在 ${localeNameOf(input, anchor.locale)}(${anchor.locale}) 执行 ${anchor.eventId}${travelHint}，${reminder}`
 }
 
 export type DecisionMoment = 'wake' | 'gap'
@@ -245,7 +250,8 @@ export function buildPlanningPrompt(input: PlanningInput, moment: DecisionMoment
     '2. 切换地点前必须从原地点发起 move_to（耗时严格照 slots_10min 填写）；若有未走完的中断行程，第一步必须先执行 resume_move。',
     `3. 傍晚/深夜记得预留回自己宿舍（${student.dorm}）和 sleep_in_dorm 的时间，别在外面熬通宵。`,
     '4. 修改或取消尚未开始的未来安排时，请给出简短自然的 reason；修改完如果眼前仍是空档，请接着调用 plan_schedule_segment 补上。',
-    '5. 若当前模型接口不支持原生 tool_calls，请直接输出单个 JSON：{"name":"工具名","arguments":{...}}。',
+    '5. 想约同学时先当面搭话。双人约定由双方答应后写入日程，请留出活动和路程时间。',
+    '6. 若当前模型接口不支持原生 tool_calls，请直接输出单个 JSON：{"name":"工具名","arguments":{...}}。',
   ].join('\n')
 
   return [
@@ -254,6 +260,13 @@ export function buildPlanningPrompt(input: PlanningInput, moment: DecisionMoment
     section('今日课程表', timetableBody),
     section('眼前的空档', nextWindow(input)),
     section('已有日程', formatScheduleSteps(input, input.schedule)),
+    ...(input.appointments?.length ? [section('已约好的双人约定', [
+      ...input.appointments.map(a => {
+        const peer = a.participantIds.find(id => id !== student.id) ?? ''
+        return `- 第 ${a.startTick} 帧（${clock(a.startTick)}）和${input.relationships[peer]?.targetName ?? peer}在${localeNameOf(input, a.locale)}：${a.title}，共 ${a.durationSlots} 帧。`
+      }),
+      '把这些时段留给赴约，提前步行过去。确实去不了，请明确取消并说明原因。',
+    ].join('\n'))] : []),
     ...(cancelled.length ? [section('今天取消过的安排', formatMemorySchedule(cancelled))] : []),
     section('今天亲历的事', formatEnvironmentMemories(memory.environmentMemories)),
     ...(memory.dialogueMemories.length ? [section('今天的交谈', formatDialogueMemories(memory.dialogueMemories))] : []),
@@ -272,6 +285,7 @@ export function buildDreamPrompts({ persona, day, memory, relationships }: Dream
     section('此刻正在做梦（记忆压缩与关系整理）', [
       '夜深了，你已经睡着。请把刚过去这一天的零碎日程、见闻和对话自然沉淀成一段带着朦胧感的第一人称回忆：保留情绪、氛围和真正留有印象的片段，不要像流水账一样逐帧复盘，也不要逐字照抄对话。',
       '同时轻轻梳理一下今天真正打过交道、聊过天的同学印象（更新关系备忘）。没有互动过的同学不要硬写进 relationshipUpdates。',
+      '白天当面交谈的熟悉度已经记过了。回想这些同学时，着重写好感变化和留下的印象。',
       '请只返回一个合法 JSON 对象，不要加 Markdown 代码块或多余解释，格式如下：',
       '{"dreamSummary":"40～90字第一人称朦胧回忆","fuzzyHighlights":["印象短句1","印象短句2"],"unresolvedWishes":["明天还想做的小事（可空数组）"],"relationshipUpdates":[{"peerId":"student_xx","affinityDelta":2,"familiarityDelta":2,"tag":"可选新标签","memo":"一句简短真诚的新印象"}]}',
       '约束：fuzzyHighlights 必须 2～4 条；unresolvedWishes 0～2 条；affinityDelta 建议在 -15 到 +15 之间；今天没和任何同学互动时 relationshipUpdates 返回 []。',
@@ -321,3 +335,122 @@ export const SCHEDULE_TOOLS = [
 export function jsonToolInstructions(tools: OpenAIFunctionTool[]) {
   return '请直接输出单个 JSON 对象表示一次工具调用，格式为 {"name":"工具名","arguments":{...}}，不要输出额外说明文字。可选工具：\n' + JSON.stringify(tools)
 }
+
+export interface SocialPromptInput {
+  peerName: string
+  placeName: string
+  day: number
+  tick: number
+  relationship: Relationship
+}
+
+function encounterContext(input: SocialPromptInput) {
+  const { day, tick, peerName, placeName, relationship } = input
+  const affinity = relationship.affinity >= 0 ? `+${relationship.affinity}` : String(relationship.affinity)
+  const quietHint = placeName.includes('图书馆') ? '\n- 场景氛围：图书馆里比较安静，聊的话轻声简短，别太久。' : ''
+  return section('碰面情境', [
+    `- 时间与地点：第 ${day} 天 ${clock(tick)}（第 ${tick} 帧）｜${placeName}`,
+    `- 眼前同学：${peerName}（${relationship.tag}｜熟悉度 ${relationship.familiarity} / 好感 ${affinity}）`,
+    `- 你对 TA 的印象：${relationship.memo}${quietHint}`,
+  ].join('\n'))
+}
+
+const speechRule = [
+  '【开口规矩】',
+  '- 只调用一个工具，台词用你平常和同学说话的口语（6～25 字，自然随口，不要客套长段，不要夹杂英文 ID 或帧数）。',
+  '- 若当前模型不支持原生 tool_calls，请直接回复单个 JSON：{"name":"工具名","arguments":{...}}。',
+].join('\n')
+
+export function buildEncounterDecisionPrompt(input: SocialPromptInput, maxRounds: number) {
+  return [
+    encounterContext(input),
+    section('此刻选择', `正好碰见了${input.peerName}。如果想聊，就自然打个招呼（本次最多聊 ${maxRounds} 轮，2 轮约 10 分钟）；如果正忙、没兴致或不想打扰，也可以点头走过。`),
+    speechRule,
+  ].join('\n\n')
+}
+
+export function buildChatAcceptPrompt(input: SocialPromptInput, openingLine: string) {
+  return [
+    encounterContext(input),
+    section('对方先开口了', `${input.peerName}：“${openingLine}”`),
+    section('此刻选择', '顺着对方的话茬接一句留步聊聊；如果眼下有事或不太想聊，就礼貌简短地婉拒。'),
+    speechRule,
+  ].join('\n\n')
+}
+
+interface TurnInput extends SocialPromptInput {
+  round: number
+  maxRounds: number
+  lines: ChatLine[]
+  earliestStarts: Record<string, number>
+  appointments: SocialAppointmentSummary[]
+}
+
+export function buildChatTurnPrompt(input: TurnInput) {
+  const menu = campusEventRegistry.listPairActivities().filter(event => event.scope.kind === 'locales'
+    && (event.scope.minParticipants ?? 1) <= 2 && (event.scope.maxParticipants ?? 2) >= 2).map(event => {
+    const places = event.scope.kind === 'locales' ? event.scope.locales.join('、') : ''
+    const duration = event.timing.kind === 'fixed' ? `固定 ${event.timing.slots} 帧`
+      : event.timing.kind === 'bounded' ? `${event.timing.minSlots}～${event.timing.maxSlots} 帧` : event.timing.description
+    return `- ${event.name} (${event.id})｜地点：${places}｜时长：${duration}`
+  }).join('\n')
+  const earliest = Object.entries(input.earliestStarts)
+    .map(([id, tick]) => `${id} 最早 ${clock(tick)}（第 ${tick} 帧）`)
+    .join('；')
+  const pacing = input.round >= input.maxRounds
+    ? `当前是最后一轮（第 ${input.round}/${input.maxRounds} 轮），请自然收尾道别（调用 end_chat），别把话截在半空。`
+    : `当前第 ${input.round}/${input.maxRounds} 轮。紧扣对方上一句自然往下接，聊得差不多随时可以道别（end_chat）；不必每次都硬约活动，只有聊得投机、正好顺路或饭点/空闲合适时，才顺口发出稍晚的双人邀约（propose_appointment）。`
+  return [
+    encounterContext(input),
+    section('对话节奏', pacing),
+    section('刚才聊到这儿', input.lines.map(line => `- ${line.speakerName}：${line.text}`).join('\n')),
+    ...(input.appointments.length ? [section('你今天的已有约定', input.appointments
+      .map(a => `- ${clock(a.startTick)}–${clock(a.startTick + a.durationSlots)}（第 ${a.startTick}～${a.startTick + a.durationSlots} 帧）：${a.title}`)
+      .join('\n'))] : []),
+    section('如需顺口约稍晚一起活动（可选）', [
+      menu,
+      `赴约须给双方留足步行时间（当天共 144 帧）：${earliest}。`,
+    ].join('\n')),
+    speechRule,
+  ].join('\n\n')
+}
+
+export function buildAppointmentResponsePrompt(input: SocialPromptInput, title: string, placeName: string,
+  startTick: number, durationSlots: number, pitch: string) {
+  return [
+    encounterContext(input),
+    section('当面邀约', [
+      `${input.peerName}：“${pitch}”`,
+      `对方想约你今天 ${clock(startTick)}（第 ${startTick} 帧）去${placeName}一起「${title}」，大约 ${durationSlots * 10} 分钟。结合你的性格、心情和安排，痛快答应或自然婉拒。`,
+    ].join('\n')),
+    speechRule,
+  ].join('\n\n')
+}
+
+const speech = { type: 'string', description: '一句自然的校园口语（约 6～25 字，简短随口）', minLength: 2, maxLength: 30 }
+export const ENCOUNTER_TOOLS = [
+  tool('start_chat', '主动和眼前的同学打招呼开始聊天。', {
+    openingLine: speech,
+    maxRounds: { type: 'integer', minimum: 2, maximum: 8, description: '预计最多聊几轮（2 轮 = 10 分钟，常规上限 8 轮，图书馆上限 4 轮）' },
+  }),
+  tool('pass_by', '暂时不搭话，点头走过继续自己的事。', { reason: speech }),
+]
+export const CHAT_ACCEPT_TOOLS = [
+  tool('accept_chat', '接过对方的话茬，留步聊一会儿。', { reply: speech }),
+  tool('decline_chat', '礼貌简短地婉拒，继续忙原来的事。', { reply: speech }),
+]
+export const CHAT_TURN_TOOLS = [
+  tool('reply_chat', '紧扣上一句自然回应，继续聊天。', { text: speech }),
+  tool('propose_appointment', '聊得投机时，当面约对方今天稍晚一起参加某项校园活动。', {
+    activityEventId: { type: 'string', description: '可选双人活动的事件 ID' },
+    title: { type: 'string', description: '自然简短的中文约定标题（如：一起去食堂吃面）' },
+    locale: { type: 'string', description: '约定地点 ID（须符合该活动的适用地点）' },
+    startTick: tick,
+    durationSlots: { type: 'integer', minimum: 1, maximum: 144, description: '活动持续帧数（每帧 10 分钟）' },
+    pitch: speech,
+  }),
+  tool('end_chat', '自然道别并结束本次交谈。', { closingLine: speech }),
+]
+export const APPOINTMENT_RESPONSE_TOOLS = [
+  tool('respond_appointment', '当面答应或婉拒对方的双人邀约。', { accept: { type: 'boolean' }, reply: speech }),
+]

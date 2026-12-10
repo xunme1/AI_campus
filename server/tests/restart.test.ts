@@ -12,7 +12,7 @@ function isolatedState(t: TestContext) {
 }
 
 test('restart resumes a walk, persona, and dialogue at the saved clock boundary', async t => {
-  const options = { sparse: true, stateDir: isolatedState(t), startTick: 45, env: {} }
+  const options = { rng: () => 1, sparse: true, stateDir: isolatedState(t), startTick: 45, env: {} }
   const engine = await CampusSimulationEngine.create(options)
   t.after(() => engine.dispose())
   const student = engine.students[0]

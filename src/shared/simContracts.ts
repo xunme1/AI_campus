@@ -16,6 +16,8 @@ export interface ScheduleStep {
   eventId: string
   args: Record<string, unknown>
   note?: string
+  /** This walk or wait was added by the kernel solely to reach the shared appointment. */
+  approachForAppointmentId?: string
 }
 
 export interface ValidationIssue {
@@ -37,6 +39,7 @@ export interface InterruptedTrip {
   remainingSlots: number
   /** Fraction of the original route already travelled, also used to resume its animation. */
   elapsedRatio: number
+  approachForAppointmentId?: string
 }
 
 export interface ActionHistoryEntry {
@@ -67,6 +70,33 @@ export interface StudentKernelSnapshot extends StudentFrame {
   lastValidationErrors: ValidationIssue[]
 }
 
+/** Serializable handbook view; the server keeps attendance, invitations and verbatim lines. */
+export interface SocialAppointmentSummary {
+  id: string
+  type: 'appointment' | 'group_activity' | 'party'
+  activityEventId: string
+  title: string
+  hostId: string
+  participantIds: string[]
+  locale: string
+  day: number
+  startTick: number
+  durationSlots: number
+  status: 'proposed' | 'accepted' | 'active' | 'completed' | 'missed' | 'cancelled'
+}
+
+export interface ActiveChatSummary {
+  id: string
+  initiatorId: string
+  responderId: string
+  locale: string
+  day: number
+  startTick: number
+  maxRounds: number
+  maxSlots: number
+  roundsCompleted: number
+}
+
 export interface WorldMeta {
   day: number
   tickInDay: number
@@ -77,6 +107,8 @@ export interface WorldMeta {
   barrierStatus: 'ready' | 'planning'
   barrierSummary: string
   thinkingAgentIds?: string[]
+  appointments?: SocialAppointmentSummary[]
+  activeChats?: ActiveChatSummary[]
 }
 
 export interface PlannerContext {
@@ -114,6 +146,7 @@ export type ClientToServerMsg =
   | { type: 'set_speed'; speed: 1 | 2 | 5 }
   | { type: 'set_weather'; weather: CampusWeather }
   | { type: 'interrupt_agent'; agentId: string; reason?: string }
+  | { type: 'trigger_encounter'; initiatorId?: string; responderId?: string }
   | { type: 'reset_day'; startTick?: number }
   | { type: 'move'; agentId: string; destination: string }
   | { type: 'speak'; agentId: string }

@@ -66,7 +66,7 @@ test('late gaps send students back to bed, sleep crosses midnight, and wake and 
     } else cursor.append('idle', { slots: 1 })
     return segment(execute, cursor.steps)
   }
-  const engine = await CampusSimulationEngine.create({ startTick: 132, stateDir: null, env: {},
+  const engine = await CampusSimulationEngine.create({ rng: () => 1, startTick: 132, stateDir: null, env: {},
     planner: { planWakeUp: decide('wake'), planGap: decide('gap') } })
   t.after(() => engine.dispose())
   const thinking: WorldMeta[] = []
@@ -165,7 +165,7 @@ test('a plaza poster reaches another student verbatim, and course memories disti
     } else cursor.append('idle', { slots: 3 })
     return segment(execute, cursor.steps)
   }
-  const engine = await CampusSimulationEngine.create({ planner: { planWakeUp: plan, planGap: plan }, startTick: 47, stateDir: null, env: {} })
+  const engine = await CampusSimulationEngine.create({ rng: () => 1, planner: { planWakeUp: plan, planGap: plan }, startTick: 47, stateDir: null, env: {} })
   t.after(() => engine.dispose())
   const course = engine.getWorldState().timetable.find(c => c.targetStudentIds.length === 6)!
   await advanceTo(engine, 1, course.endTick)

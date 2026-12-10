@@ -28,7 +28,13 @@ function knownLocale(ctx: PlannerContext, locale: unknown): locale is string {
   return typeof locale === 'string' && ctx.topology.locales.some(place => place.id === locale)
 }
 
-function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: string, args: ScheduleStep['args']) {
+function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: string, args: ScheduleStep['args'], confirmed = false) {
+  const event = campusEventRegistry.get(eventId)
+  const needsPartner = event?.scope.kind === 'locales' && event.scope.maxParticipants !== 1 &&
+    campusEventRegistry.listPairActivities().some(activity => activity.id === eventId)
+  if (eventId === 'propose_social_event' || (!confirmed && (args.appointment_id !== undefined || needsPartner))) {
+    return { ok: false as const, reason: '双人活动需要先在当面交谈中发出邀请，等对方同意后再加入双方日程。' }
+  }
   const result = campusEventRegistry.validateCall(eventId, checkContext(ctx, tick, locale), args)
   const target = args.target_locale
   if (eventId === 'move_to' && typeof target === 'string' && target.length > 0) {
@@ -102,9 +108,11 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
       (step.startTick === 0 || step.endTick === TICKS_PER_DAY)
     // An already reserved chat is checked again against actual occupants when its start time arrives.
     const futureChat = ctx.committedSteps?.has(step) && step.startTick > ctx.currTick && step.eventId === 'initiate_chat'
-    const callContext = futureChat ? { ...ctx, currLocale: locale, nearbyAgentIds: [String(step.args.target_id)] } : ctx
+    const anchoredPair = typeof step.args.appointment_id === 'string' && ctx.committedSteps?.has(step)
+    const callContext = anchoredPair || futureChat ? { ...ctx, currLocale: locale,
+      nearbyAgentIds: [String(anchoredPair ? step.args.partner_id : step.args.target_id)] } : ctx
     const result = checkCall(callContext, step.startTick, locale, step.eventId,
-      overnightFragment ? { ...step.args, slots: 2 } : step.args)
+      overnightFragment ? { ...step.args, slots: 2 } : step.args, anchoredPair)
     if (!result.ok) issue(i, 'invalid_event', result.reason)
     else if (step.slots !== (overnightFragment ? 1 : result.slots)) {
       issue(i, 'slot_mismatch', `${step.eventId} 从 ${locale} 开始应耗时 ${result.slots} 帧，收到 ${step.slots}。请同步修改 slots 和结束帧。`)

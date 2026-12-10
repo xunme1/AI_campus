@@ -189,6 +189,7 @@ export const campusEvents = [
       kind: 'locales',
       locales: ['outdoor_plaza_01'],
       props: ['plaza_bulletin_board'],
+      maxParticipants: 1,
     },
     timing: { kind: 'fixed', slots: 1 },
     interruptible: true,

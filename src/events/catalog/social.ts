@@ -1,6 +1,12 @@
 import { defineEvent } from '../registry'
 import { TICKS_PER_DAY } from '../../shared/simContracts'
 
+const pairScope = { kind: 'locales', minParticipants: 2, maxParticipants: 2 } as const
+const appointmentParams = {
+  appointment_id: { type: 'string', description: '这次双人约定的 ID' },
+  partner_id: { type: 'string', description: '同行同学的 ID' },
+} as const
+
 /** 双人偶遇与多人邀约/派对事件模板 */
 export const socialEvents = [
   defineEvent<{ slots: number; target_id: string; opening_line: string; max_slots: number }>({
@@ -22,12 +28,12 @@ export const socialEvents = [
       minParticipants: 2,
       maxParticipants: 2,
     },
-    timing: { kind: 'bounded', minSlots: 1, maxSlots: 3 },
+    timing: { kind: 'bounded', minSlots: 1, maxSlots: 4 },
     interruptible: true,
     parameters: {
       target_id: { type: 'string', required: true, description: '要搭话的对象 ID' },
       opening_line: { type: 'string', required: true, description: '第一句开场白' },
-      max_slots: { type: 'integer', required: true, minimum: 1, maximum: 3, description: '本次聊天最多占用几帧' },
+      max_slots: { type: 'integer', required: true, minimum: 1, maximum: 4, description: '最多交谈几帧，每帧两轮，图书馆最多两帧' },
     },
     effects: {
       relationDeltaRange: [-5, 8],
@@ -39,6 +45,9 @@ export const socialEvents = [
       visualNotes: '双方小人走到相距约 1.5 米处彼此面朝对方站立，轮流张嘴说话并交替弹出对话气泡，听话的一方偶尔点头。',
     },
     validateArgs: (ctx, args) => {
+      if (ctx.locale === 'indoor_library' && args.max_slots > 2) {
+        return { ok: false, reason: '图书馆内交谈最多两帧（四轮）' }
+      }
       if (args.slots > args.max_slots) {
         return { ok: false, reason: '聊天帧数 slots 不能超过约定的 max_slots' }
       }
@@ -47,7 +56,63 @@ export const socialEvents = [
       }
       return { ok: true }
     },
-    status: 'draft',
+    status: 'ready',
+  }),
+
+  defineEvent({
+    id: 'dine_together',
+    name: '一起在食堂吃饭',
+    category: 'social',
+    description: '和约好的同学坐在相邻餐桌旁一起用餐。',
+    scope: { ...pairScope, locales: ['indoor_dining_hall'], props: ['dining_table'] },
+    timing: { kind: 'fixed', slots: 2 },
+    interruptible: false,
+    parameters: appointmentParams,
+    effects: { hungerDeltaOnFinish: -75, energyDeltaOnFinish: 12 },
+    visual: { verb: '吃饭', poseHint: 'eat', propAnchor: 'dining_table', visualNotes: '两位同学坐在相邻餐位，边吃边聊。' },
+    status: 'ready',
+  }),
+
+  defineEvent({
+    id: 'cafe_hangout',
+    name: '一起在咖啡厅聊天',
+    category: 'social',
+    description: '在花房咖啡厅找两个相邻座位，一起喝咖啡说说近况。',
+    scope: { ...pairScope, locales: ['indoor_flower_cafe'], props: ['seat'] },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 4 },
+    interruptible: false,
+    parameters: appointmentParams,
+    effects: { energyDeltaPerSlot: 5, hungerDeltaOnFinish: -20 },
+    visual: { verb: '喝咖啡', poseHint: 'drink', propAnchor: 'seat', visualNotes: '两位同学坐在一起，交谈时偶尔端起咖啡杯。' },
+    status: 'ready',
+  }),
+
+  defineEvent({
+    id: 'study_together',
+    name: '一起在图书馆自习',
+    category: 'social',
+    description: '在相邻的阅读桌前安静自习，偶尔轻声讨论。',
+    scope: { ...pairScope, locales: ['indoor_library'], props: ['reading_table'] },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 6 },
+    interruptible: false,
+    parameters: appointmentParams,
+    effects: { energyDeltaPerSlot: -2, hungerDeltaPerSlot: 1.5 },
+    visual: { verb: '阅读', poseHint: 'read', propAnchor: 'reading_table', visualNotes: '两位同学并排看书，一起翻阅笔记。' },
+    status: 'ready',
+  }),
+
+  defineEvent({
+    id: 'exercise_or_walk_together',
+    name: '一起慢跑或湖边散步',
+    category: 'social',
+    description: '和同学在运动场慢跑，或到镜湖边一起散步。',
+    scope: { ...pairScope, locales: ['outdoor_sports_field', 'outdoor_mirror_lake'] },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 4 },
+    interruptible: false,
+    parameters: appointmentParams,
+    effects: { energyDeltaPerSlot: -3, hungerDeltaPerSlot: 2.5 },
+    visual: { verb: '散步', poseHint: 'stand', visualNotes: '两人结伴同行，休息时转向对方交谈。' },
+    status: 'ready',
   }),
 
   defineEvent<{

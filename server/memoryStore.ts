@@ -113,6 +113,8 @@ export class MemoryStore {
 
   cancelStep(id: string, day: number, step: ScheduleStep, reason: string) {
     const memory = this.today(id, day)
+    if (memory.todaySchedule.some(s => s.status === 'cancelled' && s.reason === reason && s.startTick === step.startTick &&
+      s.eventId === step.eventId && s.endTick === step.endTick && s.args.appointment_id === step.args.appointment_id)) return
     const todaySchedule = memory.todaySchedule.filter(s => !(s.startTick === step.startTick && s.status !== 'cancelled'))
     todaySchedule.push({ ...structuredClone(step), status: 'cancelled', reason })
     this.save(id, { ...memory, todaySchedule: todaySchedule.sort((a, b) => a.startTick - b.startTick) })
@@ -127,13 +129,15 @@ export class MemoryStore {
     return structuredClone(entry)
   }
 
-  recordDialogue(id: string, record: Omit<DialogueMemory, 'id'>) {
+  recordDialogue(id: string, record: Omit<DialogueMemory, 'id'>, eventKey?: string) {
     const memory = this.today(id, record.day)
+    const existing = eventKey && memory.dialogueMemories.find(entry => entry.id === eventKey)
+    if (existing) return structuredClone(existing)
     if (!Array.isArray(record.peerIds) || !record.peerIds.length ||
         record.peerIds.some(peer => peer === id || !this.students.has(peer))) throw new Error('请指定有效的对话同学')
     if (typeof record.summary !== 'string' || !Array.isArray(record.lines) ||
         record.lines.some(line => typeof line !== 'string')) throw new Error('对话记录应含摘要和逐句文本')
-    const entry = { ...structuredClone(record), peerIds: [...new Set(record.peerIds)], id: randomUUID() }
+    const entry = { ...structuredClone(record), peerIds: [...new Set(record.peerIds)], id: eventKey ?? randomUUID() }
     this.save(id, { ...memory, dialogueMemories: [...memory.dialogueMemories, entry] })
     return structuredClone(entry)
   }

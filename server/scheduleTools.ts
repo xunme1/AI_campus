@@ -53,6 +53,9 @@ export class ScheduleTools {
       if (replaced.startTick < currTick || replaced === this.active) return this.result(false, '过去或正在执行的步骤不可修改或取消。')
       if (typeof args.reason !== 'string' || !args.reason.trim()) return this.result(false, '请写明更改日程的原因。')
       reason = args.reason.trim()
+      if (name === 'modify_schedule_step' && replaced.args.appointment_id) {
+        return this.result(false, '双方已约好的步骤不能单方面改动。需要变更时请先说明原因并取消约定。')
+      }
       if (name === 'cancel_schedule_step') next.splice(index, 1)
       else {
         if (!isObject(args.step) || typeof args.step.startTick !== 'number' || args.step.startTick < currTick) {

@@ -77,7 +77,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 #kernel-clock { color: var(--pine); font-size: 16px; }
 #kernel-tick, #step-progress { color: var(--muted); font-size: 11px; }
 .playback-actions { display: grid; grid-template-columns: 1fr 1.2fr .7fr; gap: 5px; }
-.playback-actions :is(button, select), #interrupt { min-height: 29px; border: 1px solid #c7d0bf; border-radius: 5px; background: #f4f5e9; color: var(--pine); font-size: 11px; font-weight: 600; }
+.playback-actions :is(button, select), .test-actions button { min-height: 29px; border: 1px solid #c7d0bf; border-radius: 5px; background: #f4f5e9; color: var(--pine); font-size: 11px; font-weight: 600; }
 .playback-actions select { text-align: center; cursor: pointer; }
 #play-pause { color: var(--paper); background: var(--pine); border-color: var(--pine); }
 #kernel-inspector { margin-bottom: 12px; }
@@ -98,7 +98,12 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 .history li { padding-block: 2px; }
 #history-empty, #kernel-message { margin: 5px 0 9px; font-size: 11px; color: var(--muted); }
 #kernel-message { color: #80512c; }
-#interrupt { width: 100%; border-style: dashed; }
+.test-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.test-actions button { border-style: dashed; }
+#today-appointments { margin-block: 9px; padding: 6px 8px; background: #edf0e2; border-left: 2px solid #8fa584; }
+#today-appointments h3 { margin: 0; }
+#appointment-list { list-style: none; margin: 3px 0 0; padding: 0; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.appointment-badge { display: inline-block; padding-inline: 3px; border-radius: 3px; background: #d9e7cf; color: #365341; font-size: 10px; }
 #clock { color: var(--pine); font: 600 18px/1 "IBM Plex Mono", "SFMono-Regular", Consolas, monospace; font-variant-numeric: tabular-nums; }
 #time {
   appearance: none; display: block; width: 100%; height: 4px; cursor: pointer; margin: 17px 0 9px;
@@ -192,6 +197,10 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 .handbook-records li { padding: 6px 8px; border-left: 2px solid #bfccb6; background: #eff1e6; font-size: 12px; overflow-wrap: anywhere; }
 .handbook-records small, .handbook-empty { display: block; color: var(--muted); font-size: 11px; }
 .handbook-records p { white-space: pre-line; margin: 3px 0 0; line-height: 1.55; }
+.handbook-records details { margin-top: 5px; }
+.handbook-records summary { color: var(--pine); cursor: pointer; font-size: 11px; }
+.dialogue-lines { margin: 4px 0 0; padding: 0; list-style: none; }
+.handbook-records .dialogue-lines li { padding: 3px 0; border: 0; line-height: 1.5; }
 .handbook-empty { margin: 4px 0 12px; }
 .handbook-form { display: grid; gap: 9px; }
 .handbook-form + .handbook-form { border-top: 1px solid var(--rule); padding-top: 12px; margin-top: 13px; }

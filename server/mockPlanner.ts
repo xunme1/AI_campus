@@ -135,16 +135,21 @@ export function planFallbackSegment(ctx: PlannerContext, schedule: readonly Sche
   const cursor = new ScheduleCursor(ctx)
   cursor.resumeTrip()
   if (ctx.requestedDestination) cursor.moveTo(ctx.requestedDestination)
-  if (cursor.steps.length) return cursor.steps
-
   const anchor = schedule.find(step => step.startTick >= ctx.currTick)
+  // A late resumed trip can leave only one bedtime slot. Plan the rest of that night
+  // in the same segment so validation sees the actual return journey and midnight.
+  if (cursor.steps.length && (anchor || cursor.tick < 135)) return cursor.steps
   if (anchor) {
     cursor.moveTo(anchor.locale)
     cursor.fillUntil(Math.min(anchor.startTick, cursor.tick + 9), '提前到附近，顺便整理一下笔记。')
+    const appointmentId = anchor.args.appointment_id ?? anchor.approachForAppointmentId
+    if (typeof appointmentId === 'string') {
+      for (const step of cursor.steps) step.approachForAppointmentId = appointmentId
+    }
     return cursor.steps
   }
 
-  if (ctx.currTick >= 135) {
+  if (cursor.tick >= 135) {
     cursor.moveTo(ctx.student.dorm)
     if (cursor.tick === TICKS_PER_DAY - 1 && cursor.locale === ctx.student.dorm) {
       cursor.steps.push({ startTick: cursor.tick, endTick: TICKS_PER_DAY, slots: 1,

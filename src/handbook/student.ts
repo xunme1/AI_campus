@@ -11,7 +11,8 @@ type Tab = 'schedule' | 'memory' | 'persona'
 const tabs: readonly Tab[] = ['schedule', 'memory', 'persona']
 const personaFields = ['personality', 'hobbies', 'habits', 'speakingStyle', 'bio', 'customNotes'] as const
 
-function records(lines: { label: string; text: string }[], empty: string) {
+function records(lines: { label: string; text: string; transcript?: { id: string; lines: string[] } }[],
+    empty: string, openTranscripts?: Set<string | undefined>) {
   if (!lines.length) {
     const p = document.createElement('p')
     p.className = 'handbook-empty'
@@ -27,6 +28,22 @@ function records(lines: { label: string; text: string }[], empty: string) {
     const p = document.createElement('p')
     p.textContent = row.text
     li.append(small, p)
+    if (row.transcript?.lines.length) {
+      const details = document.createElement('details')
+      details.dataset.dialogue = row.transcript.id
+      details.open = openTranscripts?.has(row.transcript.id) ?? false
+      const summary = document.createElement('summary')
+      summary.textContent = `查看原话（${row.transcript.lines.length}句）`
+      const lines = document.createElement('ol')
+      lines.className = 'dialogue-lines'
+      for (const spoken of row.transcript.lines) {
+        const line = document.createElement('li')
+        line.textContent = spoken
+        lines.append(line)
+      }
+      details.append(summary, lines)
+      li.append(details)
+    }
     ul.append(li)
   }
   return ul
@@ -42,13 +59,15 @@ function renderMemories(memory: Memory, locales: Map<string, string>, peers: rea
     const hour = String(Math.floor(tick / 6)).padStart(2, '0')
     return `${hour}:${String(tick % 6 * 10).padStart(2, '0')} · ${locales.get(locale) ?? locale}`
   }
-  element('panel-memory').replaceChildren(
+  const panel = element('panel-memory')
+  const open = new Set([...panel.querySelectorAll<HTMLDetailsElement>('details[open]')].map(d => d.dataset.dialogue))
+  panel.replaceChildren(
     heading('今日见闻'), records([...memory.environmentMemories].reverse().map(m =>
       ({ label: when(m.tick, m.locale), text: m.summary })), '今天还没有校园见闻。'),
     heading('同学对话'), records([...memory.dialogueMemories].reverse().map(m => ({
       label: when(m.tick, m.locale) + ' · ' + m.peerIds.map(id => peers.find(p => p.id === id)?.name ?? id).join('、'),
-      text: [m.summary, ...m.lines].join('\n'),
-    })), '今天还没有对话记录。'),
+      text: m.summary, transcript: m,
+    })), '今天还没有对话记录。', open),
     heading('梦境手记'), records([...memory.dreamSummaries].reverse().map(d => ({
       label: `第 ${d.nightOfDay} 天夜里`,
       text: [d.summary, ...d.fuzzyHighlights.map(h => '· ' + h), ...d.unresolvedWishes.map(w => '还想做：' + w)].join('\n'),

@@ -188,7 +188,7 @@ export class TownMap {
       id: member.id, look: lookKey(member.appearance.look), x: member.at[0], y: member.at[1],
       seatPropId: member.seatPropId ?? undefined, visible: !this.rooms.covered(member.at),
       useNearbyProp: member.seatPropId === undefined,
-      ...(import.meta.env.DEV ? { faceToward: member.faceToward, snap } : {}),
+      faceToward: member.faceToward, snap,
       cue: { indoors: this.spaceAt(member.at) !== OUTDOOR_SPACE, verb: member.verb },
     })), fresh)
   }
@@ -257,7 +257,7 @@ export class TownMap {
       if (this.watched === id) this.stopWatching(true)
     }
     for (const { member } of entries) {
-      if (import.meta.env.DEV && !member.thought) this.bubbles.dropBubble(member.id)
+      if (!member.thought) this.bubbles.dropBubble(member.id)
       let mark = this.studentMarks.get(member.id)
       if (!mark) {
         mark = el('g', { 'data-vid': member.id })

@@ -14,7 +14,7 @@ export function defineEvent<TArgs extends Record<string, unknown> = Record<strin
   return def
 }
 
-function matchesLocale(scope: EventScope, locale: string): boolean {
+export function matchesLocale(scope: EventScope, locale: string): boolean {
   if (scope.kind === 'global') return true
   return scope.locales.some((rule) =>
     rule.endsWith('*') ? locale.startsWith(rule.slice(0, -1)) : rule === locale
@@ -98,6 +98,13 @@ export class EventRegistry {
 
   listAll(): EventDefinition<any>[] {
     return [...this.events.values()]
+  }
+
+  listPairActivities() {
+    return this.listAll().filter(event =>
+      event.id !== 'initiate_chat' && event.id !== 'propose_social_event' &&
+      event.scope.kind === 'locales' &&
+      ((event.scope.minParticipants ?? 1) >= 2 || event.category === 'social' || event.category === 'group'))
   }
 
   /** 按智能体当前所处环境与状态，筛选出所有「合法且可用」的事件 */

@@ -4,6 +4,15 @@ import { DEFAULT_STATE_DIR } from './stateFiles'
 import { WebSocket, WebSocketServer } from 'ws'
 import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg } from '../src/shared/simContracts'
 import { CampusSimulationEngine } from './engine'
+import { watchCustomCatalog } from './customCatalog'
+
+function encounterCommand(value: unknown): Extract<ClientToServerMsg, { type: 'trigger_encounter' }> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('偶遇参数必须是对象')
+  const { initiatorId, responderId } = value as Record<string, unknown>
+  if ((initiatorId !== undefined && (typeof initiatorId !== 'string' || !initiatorId.trim())) ||
+      (responderId !== undefined && (typeof responderId !== 'string' || !responderId.trim()))) throw new Error('同学编号必须是非空文字')
+  return { type: 'trigger_encounter', initiatorId, responderId }
+}
 
 function parseCommand(input: string): ClientToServerMsg {
   const value: unknown = JSON.parse(input)
@@ -11,6 +20,7 @@ function parseCommand(input: string): ClientToServerMsg {
   const cmd = value as Record<string, unknown>
   switch (cmd.type) {
     case 'pause': case 'play': case 'step_once': return { type: cmd.type }
+    case 'trigger_encounter': return encounterCommand(cmd)
     case 'set_speed':
       if (cmd.speed === 1 || cmd.speed === 2 || cmd.speed === 5) return { type: cmd.type, speed: cmd.speed }
       throw new Error('播放倍速可选 1、2 或 5')
@@ -97,6 +107,7 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
         case '/api/world/state': return json(engine.getWorldState())
         case '/api/students': return json(engine.getStudents())
         case '/api/relationships': return json(engine.getRelationships())
+        case '/api/social': return json(engine.getSocialState())
         case '/api/llm/config': return json(engine.getLlmConfig())
       }
     }
@@ -108,6 +119,10 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
       if (method === 'PATCH' && section === 'persona') return json(await engine.updatePersona(id, await jsonBody(request)))
     }
     if (method === 'PUT' && path === '/api/llm/config') return json(await engine.updateLlmConfig(await jsonBody(request)))
+    if (method === 'POST' && path === '/api/social/encounter') {
+      const { initiatorId, responderId } = encounterCommand(request.body ? await jsonBody(request) : {})
+      return json(await engine.triggerEncounter(initiatorId, responderId))
+    }
     if (method === 'POST' && path === '/api/dev/dream') {
       await engine.runNightlyDreams()
       return json({ ok: true })
@@ -126,7 +141,8 @@ function asRequest(req: IncomingMessage) {
     if (Array.isArray(value)) for (const v of value) headers.append(name, v)
     else if (value !== undefined) headers.set(name, value)
   }
-  const stream = req.method === 'GET' || req.method === 'HEAD' ? undefined : {
+  const hasBody = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length']) > 0
+  const stream = req.method === 'GET' || req.method === 'HEAD' || !hasBody ? undefined : {
     body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: 'half' as const,
   }
   return new Request(new URL(req.url ?? '/', 'http://127.0.0.1'), { method: req.method, headers, ...stream })
@@ -138,6 +154,7 @@ async function startServer() {
   const startTick = process.env.START_TICK === undefined ? undefined : Number(process.env.START_TICK)
   const stateDir = process.env.CAMPUS_STATE_DIR ?? DEFAULT_STATE_DIR
   const engine = CampusSimulationEngine.start({ startTick, sparse: true, stateDir })
+  const stopWatchingCatalog = watchCustomCatalog()
   const http = createServer(async (req, res) => {
     try {
       const result = await handleCampusRequest(engine, asRequest(req))
@@ -186,6 +203,7 @@ async function startServer() {
   function shutdown() {
     if (closed) return
     closed = true
+    stopWatchingCatalog()
     engine.dispose()
     for (const socket of sockets.clients) socket.terminate()
     sockets.close()

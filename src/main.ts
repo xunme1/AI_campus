@@ -5,9 +5,9 @@ import type { CampusWeather } from './shared/protocol'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
 import type { CampusTopology } from './campusRoutes'
 import { WebSocketCampusBridge } from './wsCampusBridge'
-import { BASE_MS_PER_TICK, SLOT_MINUTES, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
+import { BASE_MS_PER_TICK, SLOT_MINUTES, type SocialAppointmentSummary, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
 import { campusEventRegistry } from './events'
-import { element } from './handbook/controls'
+import { element, errorText, feedback } from './handbook/controls'
 import { studentHandbook } from './handbook/student'
 import './sandbox.css'
 
@@ -36,6 +36,7 @@ function asResident(student: StudentFrame): ResidentEntry {
   return { locale: student.locale, member: {
     id: student.id, name: student.name, appearance: { look: student.look },
     at: student.position, seatPropId: student.seatPropId ?? null, verb: student.verb ?? student.status, route: student.route,
+    faceToward: student.faceToward,
     thought: student.thought && {
       sim_minutes: student.thought.sequence, text: student.thought.text, line: student.thought.text,
     },
@@ -53,7 +54,12 @@ function timelineEntry(clock: string, description: string) {
   return li
 }
 
-function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined, locales: Map<string, string>) {
+const appointmentStatus: Record<SocialAppointmentSummary['status'], string> = {
+  proposed: '待答复', accepted: '已约好', active: '进行中', completed: '已完成', missed: '错过了', cancelled: '已取消',
+}
+
+function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined,
+    locales: Map<string, string>, peers: readonly StudentKernelSnapshot[]) {
   const badge = element('connection-mode')
   badge.textContent = meta ? `内核在线 · ${meta.slotMinutes}分/帧` : '离线演示'
   badge.classList.toggle('online', !!meta)
@@ -72,6 +78,18 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   element<HTMLSelectElement>('kernel-speed').value = String(BASE_MS_PER_TICK / meta.msPerTick)
   if (!student) return
   element<HTMLButtonElement>('interrupt').disabled = planning
+  const encounter = element<HTMLButtonElement>('encounter')
+  encounter.disabled = planning || encounter.getAttribute('aria-busy') === 'true'
+  const peerName = (id: string) => peers.find(peer => peer.id === id)?.name ?? id
+  const appointments = (meta.appointments ?? []).filter(a => a.day === meta.day && a.participantIds.includes(student.id))
+    .sort((a, b) => a.startTick - b.startTick)
+  element('today-appointments').hidden = !appointments.length
+  element('appointment-list').replaceChildren(...appointments.map(a => {
+    const item = document.createElement('li')
+    const withWhom = a.participantIds.filter(id => id !== student.id).map(peerName).join('、')
+    item.textContent = `${clock(a.startTick)} · ${a.title} · ${withWhom}（${appointmentStatus[a.status]}）`
+    return item
+  }))
   for (const stat of ['energy', 'hunger'] as const) {
     element<HTMLMeterElement>(stat).value = student[stat]
     element(stat + '-value').textContent = String(Math.round(student[stat]))
@@ -85,6 +103,14 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
     const place = walking ? String(step.args.target_locale) : step.locale
     const verb = step.eventId === 'resume_move' ? '继续前往' : campusEventRegistry.get(step.eventId)?.visual.verb ?? step.eventId
     const li = timelineEntry(`${clock(step.startTick)}–${clock(step.endTick)}`, `${verb} · ${locales.get(place) ?? place}`)
+    if (typeof step.args.appointment_id === 'string') {
+      const appointment = appointments.find(a => a.id === step.args.appointment_id)
+      const partner = typeof step.args.partner_id === 'string' ? peerName(step.args.partner_id) : ''
+      const caption = document.createElement('strong')
+      caption.className = 'appointment-badge'
+      caption.textContent = '🤝 约会'
+      li.lastElementChild!.replaceChildren(caption, ' ' + [appointment?.title ?? step.note ?? verb, partner].filter(Boolean).join(' · '))
+    }
     if (i === 0 && active) li.setAttribute('aria-current', 'step')
     return li
   })
@@ -128,7 +154,7 @@ function connectViewer(
 
   function showInspector() {
     updateHandbook(bridge instanceof WebSocketCampusBridge && meta ? bridge : undefined, meta, selected, kernelStudents)
-    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales)
+    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales, kernelStudents)
   }
 
   for (const locale of topology.locales) destination.add(new Option(locale.name, locale.id))
@@ -284,6 +310,28 @@ function connectViewer(
     message.hidden = true
     if (followed !== selected) follow(selected)
     bridge.dispatchKernel?.({ type: 'interrupt_agent', agentId: selected, reason: '手册测试打断' })
+  }, options)
+  const encounter = element<HTMLButtonElement>('encounter')
+  encounter.addEventListener('click', async () => {
+    if (!(bridge instanceof WebSocketCampusBridge) || !selected) return
+    const remote = bridge
+    const initiatorId = selected
+    encounter.setAttribute('aria-busy', 'true')
+    encounter.disabled = true
+    feedback('正在寻找附近的同学…')
+    try {
+      const result = await remote.request<{ message: string; initiatorId?: string; status: string }>(
+        '/api/social/encounter', 'POST', { initiatorId }, listeners.signal)
+      if (remote !== bridge || selected !== initiatorId) return
+      if (result.initiatorId) select(result.initiatorId)
+      const paused = result.status === 'started' && !meta?.running
+      feedback(result.message + (paused ? ' 点击播放或单步继续对话。' : ''))
+    } catch (error) {
+      if (remote === bridge && !listeners.signal.aborted) feedback(errorText(error))
+    } finally {
+      encounter.removeAttribute('aria-busy')
+      encounter.disabled = meta?.barrierStatus === 'planning'
+    }
   }, options)
   toggle.addEventListener('click', () => setExpanded(guideBody.hidden), options)
   compact.addEventListener('change', () => setExpanded(!compact.matches), options)

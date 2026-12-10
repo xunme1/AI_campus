@@ -111,7 +111,10 @@ export async function dream_consolidate({ persona, day, memory, relationships, c
     }
   }
   for (const update of reflection.relationshipUpdates) {
-    relationships.updateRelationship(persona.id, update.peerId, { ...update, day }, 'dream', active.dayId)
+    const interactions = active.dialogueMemories.filter(d => d.peerIds.includes(update.peerId))
+    const credited = interactions.every(d => peers[update.peerId].history.some(h => h.source === 'social' && h.dayId === d.id))
+    relationships.updateRelationship(persona.id, update.peerId,
+      { ...update, familiarityDelta: credited ? 0 : update.familiarityDelta, day }, 'dream', active.dayId)
   }
   const dream: DreamSummary = { nightOfDay: day, summary: reflection.dreamSummary,
     fuzzyHighlights: reflection.fuzzyHighlights, unresolvedWishes: reflection.unresolvedWishes,

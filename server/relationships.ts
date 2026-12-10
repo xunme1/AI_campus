@@ -9,7 +9,7 @@ export interface Relationship {
   tag: string
   memo: string
   lastUpdatedDay: number
-  history: { day: number; note: string; affinityDelta: number; source?: 'dream'; dayId?: string }[]
+  history: { day: number; note: string; affinityDelta: number; source?: 'dream' | 'social'; dayId?: string }[]
 }
 
 export type RelationshipMatrix = Record<string, Record<string, Relationship>>
@@ -61,7 +61,7 @@ export class RelationshipStore {
     this.relationships = next
   }
 
-  updateRelationship(studentId: string, peerId: string, patch: RelationshipPatch, source?: 'dream', dayId?: string) {
+  updateRelationship(studentId: string, peerId: string, patch: RelationshipPatch, source?: 'dream' | 'social', dayId?: string) {
     const row = this.getRelationships(studentId)
     if (!Object.hasOwn(row, peerId)) throw new Error('关系对象必须是另一位校园同学')
     const previous = row[peerId]
@@ -69,7 +69,7 @@ export class RelationshipStore {
     if (!Number.isSafeInteger(day) || day < 1) throw new Error('关系记录的日期无效')
     // If a process stopped between updating a relationship and archiving the dream,
     // replaying the same night must never double-count the interaction.
-    if (source === 'dream' && previous.history.some(h => h.source === source && h.day === day && h.dayId === dayId)) return previous
+    if (source && previous.history.some(h => h.source === source && h.day === day && h.dayId === dayId)) return previous
     const affinity = score(patch.affinity ?? previous.affinity + (patch.affinityDelta ?? 0), -100)
     const familiarity = score(patch.familiarity ?? previous.familiarity + (patch.familiarityDelta ?? 0), 0)
     const memo = patch.memo ?? previous.memo

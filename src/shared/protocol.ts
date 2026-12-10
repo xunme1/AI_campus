@@ -166,6 +166,9 @@ export interface StudentFrame {
   position: Point
   /** The occupied prop in this locale. Inherited by kernel snapshots. */
   seatPropId?: string
+  faceToward?: Point
+  appointmentId?: string
+  chatPartnerId?: string
   status: string
   /** Catalog verb for the HD-2D pose. */
   verb?: string

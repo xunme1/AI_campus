@@ -6,26 +6,31 @@ import type { StudentFrame } from './protocol'
 type Action = Pick<EventDefinition, 'id' | 'scope' | 'visual'>
 type Prop = CampusLocale['props'][number]
 type PlacedProp = Prop & { position: Point }
+type Place = { id: string; position: Point }
+type Reservation<T> = { student: T; options: Place[]; held?: Place }
 
 function hasPosition(prop: Prop): prop is PlacedProp {
   return !!prop.position && prop.position.every(Number.isFinite)
 }
 
-const seatedActions = new Set(['eat_at_canteen', 'attend_class', 'study_in_library', 'drink_at_cafe', 'sleep_in_dorm'])
+// Some older chair instances have a generated definition but an explicit seat use point.
+const seatingProp = (prop: Prop) =>
+  /^core:(seat|reading_desk|dining_table|bed)@/.test(prop.definition) || prop.id.endsWith('__seat')
 
 /** Free time in a public seating area uses the same desks or benches as its scheduled activity. */
 export function roomActivity(locale: string) {
-  return campusEvents.find(event => seatedActions.has(event.id) &&
+  const defaults = ['eat_at_canteen', 'attend_class', 'study_in_library', 'drink_at_cafe']
+  return campusEvents.find(event => defaults.includes(event.id) &&
     event.scope.kind === 'locales' && event.scope.locales.includes(locale))
 }
 
 function matchingSeats(locale: CampusLocale, action?: Action) {
   const event = !action || action.id === 'idle' ? roomActivity(locale.id) : action
-  const props = locale.props.filter(hasPosition)
+  const props = locale.props.filter(hasPosition).filter(seatingProp)
   if (!event && locale.id.startsWith('home_')) {
     return props.filter(prop => prop.definition.startsWith('core:reading_desk@'))
   }
-  if (!event || !seatedActions.has(event.id)) return []
+  if (!event) return []
   const anchor = event.visual.propAnchor
   const matches = (prop: Prop, key: string) => prop.id === key || prop.id.startsWith(key + '_') ||
     prop.id.endsWith('__' + key) || prop.definition.startsWith('core:' + key + '@')
@@ -33,6 +38,60 @@ function matchingSeats(locale: CampusLocale, action?: Action) {
   return props.filter(prop => keys.some(key => matches(prop, key))).sort((a, b) =>
     Number(!!anchor && matches(b, anchor)) - Number(!!anchor && matches(a, anchor)) ||
     a.id.localeCompare(b.id, 'en', { numeric: true }))
+}
+
+/** Keep existing claims, then offer appointment partners the closest pair of vacancies. */
+function reservePlaces<T extends StudentFrame>(residents: Reservation<T>[]) {
+  const claimed = new Set<string>()
+  const partners = new Map<string, Reservation<T>[]>()
+  for (const resident of residents) {
+    const id = resident.student.appointmentId
+    if (id) {
+      const group = partners.get(id) ?? []
+      group.push(resident)
+      partners.set(id, group)
+    }
+    if (resident.held && !claimed.has(resident.held.id)) claimed.add(resident.held.id)
+    else resident.held = undefined
+  }
+
+  for (const group of partners.values()) {
+    if (group.length !== 2) continue
+    const [a, b] = group
+    const available = (p: Place) => !claimed.has(p.id) || p.id === a.held?.id || p.id === b.held?.id
+    const rights = b.options.filter(available)
+    let closest: [Place, Place] | undefined
+    let distance = Infinity
+    let retained = -1
+    for (const left of a.options.filter(available)) {
+      for (const right of rights) {
+        if (left.id === right.id) continue
+        const separation = Math.hypot(left.position[0] - right.position[0], left.position[1] - right.position[1])
+        const same = Number(left.id === a.held?.id) + Number(right.id === b.held?.id)
+        if (separation < distance || (separation === distance && same > retained)) {
+          closest = [left, right]
+          distance = separation
+          retained = same
+        }
+      }
+    }
+    if (closest) {
+      if (a.held) claimed.delete(a.held.id)
+      if (b.held) claimed.delete(b.held.id)
+      a.held = closest[0]
+      b.held = closest[1]
+      claimed.add(a.held.id)
+      claimed.add(b.held.id)
+    }
+  }
+
+  for (const r of residents) {
+    if (!r.held) r.held = r.options.find(p => !claimed.has(p.id))
+    if (r.held) {
+      claimed.add(r.held.id)
+      r.student.position = [...r.held.position]
+    }
+  }
 }
 
 /** The arrival aisle is authored as open floor. Search outwards on a character-sized grid,
@@ -74,51 +133,35 @@ function standingSpots(locale: CampusLocale, arrival: Point, count: number): Poi
  * when a staged day is committed from a structured clone. */
 export function settleStudents<T extends StudentFrame>(graph: CampusRoutes, students: readonly T[],
     actionOf: (student: T) => Action | undefined = () => undefined) {
-  const rooms = new Map<CampusLocale, { student: T; seats: PlacedProp[] }[]>()
+  const rooms = new Map<CampusLocale, Reservation<T>[]>()
   for (const student of students) {
-    if (student.destination) {
+    if (student.destination || student.chatPartnerId) {
       delete student.seatPropId
       continue
     }
     const locale = graph.locales.get(student.locale)!
     const residents = rooms.get(locale) ?? []
-    residents.push({ student, seats: matchingSeats(locale, actionOf(student)) })
+    const options = matchingSeats(locale, actionOf(student))
+    residents.push({ student, options, held: options.find(p => p.id === student.seatPropId) })
     rooms.set(locale, residents)
   }
 
   for (const [locale, residents] of rooms) {
     residents.sort((a, b) => a.student.id.localeCompare(b.student.id))
-    const claimed = new Set<string>()
-    for (const { student, seats } of residents) {
-      const held = seats.find(seat => seat.id === student.seatPropId)
-      if (held && !claimed.has(held.id)) {
-        claimed.add(held.id)
-        student.position = [...held.position]
-      } else {
-        delete student.seatPropId
-      }
-    }
+    reservePlaces(residents)
     const standing: T[] = []
-    for (const { student, seats } of residents) {
-      if (student.seatPropId) continue
-      const seat = seats.find(prop => !claimed.has(prop.id))
-      if (seat) {
-        claimed.add(seat.id)
-        student.seatPropId = seat.id
-        student.position = [...seat.position]
-      } else {
+    for (const { student, held } of residents) {
+      if (held) student.seatPropId = held.id
+      else {
+        delete student.seatPropId
         standing.push(student)
       }
     }
     if (!standing.length) continue
     const arrival = graph.nodes.get(locale.arrival_node)!
     const spots = standingSpots(locale, [arrival.x, arrival.y], standing.length)
-    const unplaced = standing.filter(student => {
-      const previous = spots.findIndex(([x, y]) => x === student.position[0] && y === student.position[1])
-      if (previous < 0) return true
-      spots.splice(previous, 1)
-      return false
-    })
-    for (const [i, student] of unplaced.entries()) student.position = spots[i]
+      .map((position, i) => ({ id: String(i), position }))
+    reservePlaces(standing.map(student => ({ student, options: spots,
+      held: spots.find(({ position: [x, y] }) => x === student.position[0] && y === student.position[1]) })))
   }
 }

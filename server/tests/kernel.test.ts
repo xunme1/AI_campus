@@ -36,7 +36,7 @@ test('catalog timings and every move cost use the shared ten-minute clock', () =
   assert.equal(SLOT_MINUTES * TICKS_PER_DAY, 24 * 60)
   for (const [id, minSlots, maxSlots] of [
     ['sleep_in_dorm', 2, 54], ['study_in_library', 2, 12], ['attend_class', 2, 6], ['drink_at_cafe', 1, 4],
-    ['jog_at_sports_field', 2, 6], ['idle', 1, 6], ['initiate_chat', 1, 3],
+    ['jog_at_sports_field', 2, 6], ['idle', 1, 6], ['initiate_chat', 1, 4],
   ] as const) {
     assert.deepEqual(campusEventRegistry.get(id)?.timing, { kind: 'bounded', minSlots, maxSlots })
   }
@@ -158,7 +158,7 @@ test('a walk interruption resumes the original route, charges only its remaining
   const mock = new MockPlanner()
   let observed: InterruptedTrip | undefined
   const engine = await CampusSimulationEngine.create({
-    planner: {
+    rng: () => 1, planner: {
       planDay: mock.planDay.bind(mock),
       replanRemaining(context, errors) {
         observed = structuredClone(context.interruptedTrip)
@@ -218,8 +218,8 @@ function checkDay(student: StudentKernelSnapshot, day: number) {
 }
 
 test('288 deterministic ticks across two full days, all six students', async () => {
-  const engine = await CampusSimulationEngine.create({ startTick: 0 })
-  const replay = await CampusSimulationEngine.create({ startTick: 0 })
+  const engine = await CampusSimulationEngine.create({ startTick: 0, rng: () => 1 })
+  const replay = await CampusSimulationEngine.create({ startTick: 0, rng: () => 1 })
   assert.deepEqual(engine.students.map(s => s.name), ['林知遥', '陈子谦', '沈若宁', '周明远', '许清禾', '陆嘉树'])
   for (let day = 1; day <= 2; day++) {
     assert.equal(engine.meta.day, day)
@@ -292,7 +292,7 @@ test('one pending student holds the midnight barrier and a concurrent step until
 })
 
 test('needs and bubbles follow the registry, with meal effects applied once at completion', async () => {
-  const engine = await CampusSimulationEngine.create({ startTick: 45 })
+  const engine = await CampusSimulationEngine.create({ startTick: 45, rng: () => 1 })
   const student = () => engine.students[0]
   const active = () => student().schedule[student().activeStepIndex]
   let meals = 0
@@ -319,7 +319,7 @@ test('needs and bubbles follow the registry, with meal effects applied once at c
 test('repair resumes an interrupted trip even when the replacement planner fails every time', async () => {
   const mock = new MockPlanner()
   const engine = await CampusSimulationEngine.create({
-    planner: {
+    rng: () => 1, planner: {
       planDay: mock.planDay.bind(mock),
       replanRemaining: () => [],
     },
@@ -444,7 +444,7 @@ function assertRoomFull(students: CampusWorldFrame['students'], locale: string, 
 }
 
 test('the default timetable seats all six students at once for class, library study and lunch', async () => {
-  const engine = await CampusSimulationEngine.create({ startTick: 0 })
+  const engine = await CampusSimulationEngine.create({ startTick: 0, rng: () => 1 })
   const observed = new Set<string>()
   while (engine.meta.tickInDay < 86) {
     const { students } = engine.snapshot()
@@ -464,7 +464,7 @@ test('walking playback frames keep the seated classmates anchored between snapsh
   let now = 0
   t.mock.method(performance, 'now', () => now)
   t.mock.timers.enable({ apis: ['setInterval'] })
-  const engine = await CampusSimulationEngine.create({ startTick: 45, msPerTick: 2000 })
+  const engine = await CampusSimulationEngine.create({ rng: () => 1, startTick: 45, msPerTick: 2000 })
   t.after(() => engine.dispose())
   let seated = engine.students.filter(s => s.seatPropId)
   while (!seated.length || !engine.students.some(s => s.destination)) {
@@ -503,7 +503,7 @@ test('a simultaneous departure frees the last seat for an arrival, with stable a
     cursor.fillUntil(TICKS_PER_DAY)
     return cursor.steps
   }
-  const engine = await CampusSimulationEngine.create({ startTick: 120, topology: limited, planner: {
+  const engine = await CampusSimulationEngine.create({ rng: () => 1, startTick: 120, topology: limited, planner: {
     planDay: plan,
     replanRemaining(context) {
       const cursor = new ScheduleCursor(context)
@@ -545,7 +545,7 @@ test('café overflow and outdoor idling give every student a separate place to s
     cursor.fillUntil(TICKS_PER_DAY)
     return cursor.steps
   }
-  const engine = await CampusSimulationEngine.create({ startTick: 50, planner: { planDay: plan, replanRemaining: plan } })
+  const engine = await CampusSimulationEngine.create({ rng: () => 1, startTick: 50, planner: { planDay: plan, replanRemaining: plan } })
   while (engine.meta.tickInDay < 60) await engine.stepTick()
   const cafeSeats = topology.locales.find(l => l.id === cafe)!.props.filter(p => p.id.endsWith('__seat'))
   const seated = engine.students.filter(s => s.seatPropId)
