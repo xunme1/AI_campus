@@ -273,7 +273,8 @@ export class Horizon {
     scene: THREE.Scene,
     private readonly box: { x0: number; z0: number; x1: number; z1: number },
     seed: number,
-    private readonly islet: IsletPalette
+    private readonly islet: IsletPalette,
+    showIslets = true
   ) {
     const w = box.x1 - box.x0,
       h = box.z1 - box.z0
@@ -317,7 +318,7 @@ export class Horizon {
     // 天幕不进倒影：水里没映着东西的地方由材质自己映天色
     this.backdrop.layers.set(REFLECTION_SKIP)
     scene.add(this.backdrop)
-    this.addIslets(scene, box, horizon, seed)
+    if (showIslets) this.addIslets(scene, box, horizon, seed)
   }
 
   /** 天幕始终正对镜头：绕下沿按俯角转 */

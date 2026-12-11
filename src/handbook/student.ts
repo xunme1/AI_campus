@@ -206,6 +206,10 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
       showPersona(selected.persona, true)
       readConfig()
     }
+    const panel = element('panel-' + tab)
+    panel.scrollTop = 0
+    // Small screens scroll the whole handbook under a sticky tab bar.
+    if (getComputedStyle(panel).overflowY === 'visible') panel.scrollIntoView({ block: 'start' })
     void readMemory()
   }
   for (const [index, name] of tabs.entries()) {

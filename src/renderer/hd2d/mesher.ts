@@ -48,7 +48,7 @@ export class Mesher {
     this.index.forEach((list, group) => {
       if (!list?.length) return
       g.addGroup(all.length, list.length, group)
-      all.push(...list)
+      for (const index of list) all.push(index)
     })
     g.setIndex(all)
     return g

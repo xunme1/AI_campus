@@ -1,5 +1,5 @@
 import {
-  createTownMap, studentPortrait, type MapDocument, type ResidentEntry,
+  createTownMap, studentPortrait, type CameraPreset, type MapDocument, type ResidentEntry,
 } from './renderer'
 import type { CampusWeather } from './shared/protocol'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
@@ -17,11 +17,7 @@ if (import.meta.env.DEV) {
   const studioLink = document.createElement('a')
   studioLink.href = '/event-studio.html'
   studioLink.textContent = '事件工坊 · DEV'
-  studioLink.style.cssText = [
-    'pointer-events:auto', 'white-space:nowrap', 'text-decoration:none', 'font-size:11px',
-    'font-weight:650', 'color:#305541', 'background:#e7eddc', 'border:1px solid #c4d2b8',
-    'border-radius:99px', 'padding:6px 10px',
-  ].join(';')
+  studioLink.className = 'studio-link'
   document.querySelector('.campus-title')?.append(studioLink)
 }
 
@@ -63,16 +59,22 @@ const appointmentStatus: Record<SocialAppointmentSummary['status'], string> = {
 function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined,
     locales: Map<string, string>, peers: readonly StudentKernelSnapshot[], replay: boolean) {
   const badge = element('connection-mode')
-  badge.textContent = replay ? '回放 · 只读' : meta ? `内核在线 · ${meta.slotMinutes}分/帧` : '离线演示'
+  badge.textContent = replay ? '只读回放' : meta?.recording?.active ? `录制 ${meta.recording.frameCount} 帧`
+    : meta ? '内核在线' : '离线演示'
+  badge.title = meta ? `每帧 ${meta.slotMinutes} 分钟` : '当前使用离线演示，启动校园内核后刷新页面即可连接'
   badge.classList.toggle('online', !!meta)
   element('local-clock').hidden = !!meta
+  element('time-adjust').hidden = !!meta
+  element('playback-actions').hidden = !meta || replay
+  element('interrupt').hidden = element('encounter').hidden = !meta || !student || replay
   element('kernel-playback').hidden = !meta
   element('kernel-inspector').hidden = !meta || !student
   if (!meta) return
   const clock = (tick: number) => timeText(tick * meta.slotMinutes)
-  element('kernel-clock').textContent = `第 ${meta.day} 天 · ${clock(meta.tickInDay)}`
+  element('kernel-day').textContent = `第 ${meta.day} 天`
+  element('kernel-clock').textContent = clock(meta.tickInDay)
   const planning = meta.barrierStatus === 'planning'
-  element('kernel-tick').textContent = planning ? '思考中…' : `帧 ${meta.tickInDay}/${meta.ticksPerDay}`
+  element('kernel-tick').textContent = planning ? '思考中…' : `${meta.tickInDay} / ${meta.ticksPerDay} 帧`
   const play = element<HTMLButtonElement>('play-pause')
   play.textContent = meta.running ? '⏸ 暂停' : '▶ 播放'
   play.disabled = replay || (planning && !meta.running)
@@ -118,6 +120,12 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
     return li
   })
   element('schedule').replaceChildren(...steps)
+  if (!steps.length) {
+    const hint = document.createElement('li')
+    hint.className = 'handbook-empty'
+    hint.textContent = planning ? '正在安排接下来的日程…' : '暂无待办日程'
+    element('schedule').append(hint)
+  }
   const history = (replay ? [...student.actionHistory] : student.actionHistory.slice(-4)).reverse().map(entry => {
     const day = entry.day === meta.day ? '' : `第${entry.day}天 `
     return timelineEntry(day + clock(entry.tick), entry.text)
@@ -133,6 +141,7 @@ function connectViewer(
 ) {
   const studentList = element('students')
   const guide = element('guide')
+  const tracking = element<HTMLButtonElement>('follow')
   const toggle = element<HTMLButtonElement>('guide-toggle')
   const guideBody = element('guide-body')
   const destination = element<HTMLSelectElement>('destination')
@@ -195,7 +204,7 @@ function connectViewer(
     const dock = element('replay-dock')
     const bottom = dock.hidden ? 55 : window.innerHeight - dock.getBoundingClientRect().top + 10
     map.setViewInsets({
-      left: 12, top: compact.matches ? 56 : 12,
+      left: 12, top: compact.matches ? 60 : 26,
       right: !compact.matches && expanded ? window.innerWidth - rect.left + 12 : 12,
       bottom: compact.matches && expanded ? Math.max(bottom, window.innerHeight - rect.top + 10) : bottom,
     })
@@ -210,14 +219,25 @@ function connectViewer(
     applyInsets()
   }
 
-  function follow(id: string) {
+  function showFollow(id: string | null) {
     followed = id
-    map.setSelected(id)
-    map.watch(id, () => { followed = null })
+    tracking.setAttribute('aria-pressed', String(!!id))
+    tracking.querySelector('span')!.textContent = id ? '取消跟随' : '跟随视角'
   }
+
+  function follow(id: string | null) {
+    showFollow(id)
+    if (id) map.setSelected(id)
+    map.watch(id, () => showFollow(null))
+  }
+  tracking.addEventListener('click', () => follow(followed === selected ? null : selected), options)
 
   function select(id: string) {
     if (!frame?.students.some(student => student.id === id)) return
+    if (selected !== id) {
+      element('guide-content').scrollTop = 0
+      for (const panel of guide.querySelectorAll('[role="tabpanel"]')) panel.scrollTop = 0
+    }
     selected = id
     follow(id)
     showDetails()
@@ -226,17 +246,25 @@ function connectViewer(
 
   function showDetails() {
     const student = frame?.students.find(member => member.id === selected)
-    const key = JSON.stringify([selected, student?.locale, student?.status, student?.destination, destination.value])
+    const key = JSON.stringify([selected, student?.locale, student?.status, student?.destination, destination.value, !!meta])
     if (key === lastDetails) return
     lastDetails = key
     for (const button of studentList.querySelectorAll<HTMLButtonElement>('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.student === selected))
     }
     element('selected-name').textContent = student?.name ?? '学生动态'
+    tracking.disabled = !student
+    element('selected-major').textContent = student?.major ?? ''
     element('student-status').textContent = student?.status ?? ''
     let place = student ? (locales.get(student.locale) ?? '校园步道') : '暂无在校学生'
     if (student?.destination) place += ' → ' + locales.get(student.destination)
     element('current-locale').textContent = place
+    const target = destination.value
+    const minutes = student && topology.minutes[student.locale]?.[target]
+    const slots = student && topology.slots_10min[student.locale]?.[target]
+    const duration = meta && slots !== undefined ? slots * meta.slotMinutes : Math.ceil(minutes ?? 0)
+    element('travel-time').textContent = student?.destination ? (student.destination === target ? '前往中' : '步行中')
+      : student && student.locale === target ? '已在此处' : duration ? `约 ${duration} 分钟` : ''
     move.disabled = bridge instanceof ReplayCampusBridge || !student || (student.destination ?? student.locale) === destination.value
     speak.disabled = bridge instanceof ReplayCampusBridge || !student
   }
@@ -262,9 +290,7 @@ function connectViewer(
       label.className = 'profile-label'
       const name = document.createElement('strong')
       name.textContent = student.name
-      const major = document.createElement('small')
-      major.textContent = student.major
-      label.append(name, major)
+      label.append(name)
       button.append(icon, label)
       return button
     })
@@ -284,6 +310,11 @@ function connectViewer(
       map.setScenery(next.minutes, next.weather)
       const clock = timeText(next.minutes)
       element<HTMLOutputElement>('clock').value = clock
+      const hour = next.minutes / 60
+      const night = hour < 6 || hour >= 19
+      guide.classList.toggle('night', night)
+      element('mini-clock').textContent = clock
+      element('local-period').textContent = night ? '夜晚' : hour < 9 ? '清晨' : hour < 12 ? '上午' : hour < 14 ? '中午' : hour < 17 ? '下午' : '傍晚'
       time.value = String(next.minutes)
       time.setAttribute('aria-valuetext', clock)
       time.style.setProperty('--progress', (next.minutes / 14.4) + '%')
@@ -313,12 +344,11 @@ function connectViewer(
     const offMeta = source.subscribeMeta?.((next, students) => {
       meta = next
       kernelStudents = students
-      if (source instanceof ReplayCampusBridge) {
-        showProfiles(students)
-        showDetails()
-      }
+      if (source instanceof ReplayCampusBridge) showProfiles(students)
+      showDetails()
       showInspector()
     })
+    showDetails()
     unsubscribe = () => {
       offFrames()
       offMeta?.()
@@ -379,6 +409,7 @@ function connectViewer(
   setExpanded(!compact.matches)
   const resize = new ResizeObserver(applyInsets)
   resize.observe(guide)
+  resize.observe(element('replay-dock'))
   window.addEventListener('resize', applyInsets, options)
   studentList.addEventListener('click', event => {
     const id = (event.target as Element).closest<HTMLButtonElement>('[data-student]')?.dataset.student
@@ -392,9 +423,8 @@ function connectViewer(
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) {
     button.addEventListener('click', () => {
-      followed = null
-      map.watch(null)
-      map.cameraPreset(button.dataset.camera as 'street' | 'overhead' | 'center')
+      follow(null)
+      map.cameraPreset(button.dataset.camera as CameraPreset)
     }, options)
   }
   destination.addEventListener('change', showDetails, options)

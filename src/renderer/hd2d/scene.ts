@@ -74,6 +74,7 @@ import { buildGazebo } from './gazebo'
 import { buildFountain, type FountainSpray } from './fountain'
 import { Petals, type PetalSource } from './petals'
 import { coastTexture, outerMaterial, surfOnLand } from './sea'
+import { cityScene } from './city'
 import { Horizon } from './horizon'
 import { ChimneySmoke } from './smoke'
 import { interior, interiorTop, keepInside } from './interior'
@@ -390,6 +391,7 @@ export class HdScene {
   /** 焦点还在缓动：要每帧画 */
   private focusMoving = false
   private readonly horizon: Horizon
+  private readonly city?: ReturnType<typeof cityScene>
   private readonly observers: { disconnect(): void }[] = []
   private readonly reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
   private ticker = 0
@@ -481,7 +483,8 @@ export class HdScene {
       this.scene,
       { x0: fromPx(0), z0: fromPx(0), x1: fromPx(ground.width), z1: fromPx(ground.height) },
       seed,
-      theme.islet
+      theme.islet,
+      !ground.city
     )
     this.upright.push((t) => this.horizon.setTilt(t))
     this.scene.add(this.smoke.group)
@@ -492,6 +495,22 @@ export class HdScene {
     this.fountains = fountainsOf(atlas)
     // 光照图先建好：后面建的地面、墙和立牌的材质都要接上它
     this.lightmap = new LightMap(ground.width, ground.height, [...this.houses, ...this.ruins])
+    if (ground.city) {
+      const city = this.city = cityScene(ground.city, theme, seed)
+      this.flat.add(city.group)
+      this.upright.push(t => city.setTilt(t))
+      const shaded = new Set<THREE.Material>()
+      city.group.traverse(o => {
+        if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return
+        for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (shaded.has(material)) continue
+          if (material instanceof THREE.MeshPhongMaterial) this.wettable(material)
+          if (material instanceof THREE.MeshLambertMaterial)
+            this.weather.shade(material, { snow: 1, wet: 0.35 })
+          shaded.add(material)
+        }
+      })
+    }
     const sea = this.addGround(ground)
     this.seaTime = sea.time
     this.seaSparkle = sea.sparkle
@@ -1183,11 +1202,12 @@ export class HdScene {
     )
     // 海面也有云影，风和雨从天气里来
     this.weather.shade(material, { snow: 0, wet: 0 })
-    if (this.theme.outer === 'sea') surfOnLand(landMaterial, coast, time, this.theme)
+    if (!terrain.city && this.theme.outer === 'sea') surfOnLand(landMaterial, coast, time, this.theme)
     this.lightmap.shade(landMaterial, 'ground')
     wetReflection(landMaterial, this.reflection.uniforms, 'ground')
     this.landMaterial = landMaterial
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(w * 6, h * 6), material)
+    const extent = terrain.city ? 1 : 6
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(w * extent, h * extent), material)
     sea.rotation.x = -Math.PI / 2
     sea.position.set(ground.position.x, -1, ground.position.z)
     sea.receiveShadow = true
@@ -2212,6 +2232,7 @@ export class HdScene {
     const golden = clearGolden * (1 - cloud)
     // 亮灯：日落前一刻钟开始，到蓝调过半全亮；天亮前按同样的顺序熄
     this.lit = 1 - smooth(-0.16, 0.06, e)
+    this.city?.setNight(this.lit)
     this.lightmap.setLit(this.lit)
     // 太阳在南边（镜头这一侧）偏高处：朝镜头的南墙受光，影子往北落在房子后面；
     // 中午最偏南，早晚偏东西、斜照南墙；傍晚太阳压得低，影子拉得长
@@ -2338,11 +2359,10 @@ export class HdScene {
     else this.ambient = true
   }
 
-  /** 视野里有没有水：视野四角在地面上的外接框碰到有水的格子，或者伸出了地面画布（外面都是海） */
+  /** 视野在地面上的外接框是否碰到水域。城市外围不需要水面反射。 */
   private waterInView(target: THREE.Vector3, w: number, h: number) {
     const grid = this.waterGrid
     if (!grid) return true
-    // 开着玩法时（潮水圈）圈外到处都可能是水
     const { yawSin, yawCos } = this.tilt
     const ex = (Math.abs(yawCos) * w + Math.abs(yawSin) * h) / 2,
       ez = (Math.abs(yawSin) * w + Math.abs(yawCos) * h) / 2
@@ -2351,9 +2371,10 @@ export class HdScene {
       x1 = Math.floor((target.x + ex + MARGIN) / cell)
     const z0 = Math.floor((target.z - ez + MARGIN) / cell),
       z1 = Math.floor((target.z + ez + MARGIN) / cell)
-    if (x0 < 0 || z0 < 0 || x1 >= grid.gw || z1 >= grid.gh) return this.theme.outer !== 'seabed'
-    for (let z = z0; z <= z1; z++)
-      for (let x = x0; x <= x1; x++) if (grid.cells[z * grid.gw + x]) return true
+    if (!this.city && (x0 < 0 || z0 < 0 || x1 >= grid.gw || z1 >= grid.gh)) return this.theme.outer !== 'seabed'
+    for (let z = Math.max(0, z0); z <= Math.min(z1, grid.gh - 1); z++)
+      for (let x = Math.max(0, x0); x <= Math.min(x1, grid.gw - 1); x++)
+        if (grid.cells[z * grid.gw + x]) return true
     return false
   }
 
@@ -2626,6 +2647,7 @@ export class HdScene {
       // 灯连同阴影贴图（太阳的是 4096×4096）一起释放
       if (o instanceof THREE.Light) o.dispose()
       const mesh = o as THREE.Mesh
+      if (o instanceof THREE.InstancedMesh) o.dispose()
       mesh.geometry?.dispose()
       const mats = Array.isArray(mesh.material)
         ? mesh.material

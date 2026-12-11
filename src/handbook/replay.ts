@@ -68,7 +68,9 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     const active = recording?.active === true
     const label = active ? `■ 停止录制 · ${recording?.frameCount} 帧` : '● 开始录制'
     for (const button of [stripToggle, libraryToggle]) {
-      button.textContent = label
+      button.textContent = button === stripToggle ? (active ? '停止录制' : '录制') : label
+      button.title = label
+      button.setAttribute('aria-label', label)
       button.classList.toggle('recording', active)
       button.disabled = busy || !live
     }

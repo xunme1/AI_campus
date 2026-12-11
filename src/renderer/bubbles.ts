@@ -63,12 +63,11 @@ export class ThoughtBubbles {
     const pixel = 1 / Math.abs(screen?.a || 1),
       pixelY = 1 / Math.abs(screen?.d || 1)
     const F = BUBBLE_FONT
-    const row = [...this.groups.keys()].indexOf(member.id)
     // 默认挂在人的右上方；人靠近画面右边时整个泡往左挪，不被屏幕边切掉（左边同理）。
     // 边按地图在屏幕上露出来的范围算：竖屏时 SVG 的视框比看得见的宽，按视框算会出屏
     const width = ((this.widths.get(member.id) ?? 0) * 14 * pixel) / F
     const height = ((this.heights.get(member.id) ?? 0) * 14 * pixelY) / F
-    const bottom = y - (26 + row * 18) * pixelY
+    const bottom = y - 26 * pixelY
     let left = x + 12 * pixel
     const edges = screen && this.edges(screen, bottom - height, bottom)
     if (edges) {
@@ -76,7 +75,22 @@ export class ThoughtBubbles {
       left = Math.max(left, edges.left)
     }
     this.places.set(member.id, { left, bottom, sx: (14 * pixel) / F, sy: (14 * pixelY) / F })
-    this.place(member.id)
+  }
+
+  /** 两人挤在一起时按实际气泡高度错开，不改气泡的内容、顺序和寿命。 */
+  layout() {
+    const ids = [...this.places.keys()].sort((a, b) => this.places.get(b)!.bottom - this.places.get(a)!.bottom)
+    for (const [i, id] of ids.entries()) {
+      const at = this.places.get(id)!
+      const right = at.left + this.widths.get(id)! * at.sx
+      for (let j = 0; j < i; j++) {
+        const other = this.places.get(ids[j])!
+        if (right <= other.left || at.left >= other.left + this.widths.get(ids[j])! * other.sx) continue
+        const gap = 6 * other.sy * BUBBLE_FONT / 14
+        at.bottom = Math.min(at.bottom, other.bottom - this.heights.get(ids[j])! * other.sy - gap)
+      }
+      this.place(id)
+    }
   }
 
   /** 立体场景的立牌比名册晚一点走：心声泡跟着立牌平移 */
@@ -98,7 +112,7 @@ export class ThoughtBubbles {
     )
   }
 
-  /** 心声泡能放的左右边（图层单位）：地图露出来的范围留 8 像素，和右上角圆钮同高时让开它们 */
+  /** 屏幕两侧留白，在桌面上避开右侧手册。 */
   private edges(screen: DOMMatrix, top: number, bottom: number) {
     const svg = this.layer.ownerSVGElement
     const area = (svg?.closest<HTMLElement>('#map') ?? svg)?.getBoundingClientRect()
@@ -106,12 +120,12 @@ export class ThoughtBubbles {
     const inverse = screen.inverse()
     const toLayer = (sx: number) => new DOMPoint(sx, 0).matrixTransform(inverse).x
     let right = area.right - 8
-    const fabs = document.getElementById('map-fabs')
-    if (fabs?.offsetParent) {
-      const r = fabs.getBoundingClientRect()
+    const guide = document.getElementById('guide')
+    if (guide && !guide.classList.contains('collapsed')) {
+      const r = guide.getBoundingClientRect()
       const y0 = new DOMPoint(0, top).matrixTransform(screen).y
       const y1 = new DOMPoint(0, bottom).matrixTransform(screen).y
-      if (Math.max(y0, y1) > r.top && Math.min(y0, y1) < r.bottom)
+      if (r.left - area.left > area.width / 2 && Math.max(y0, y1) > r.top && Math.min(y0, y1) < r.bottom)
         right = Math.min(right, r.left - 8)
     }
     return { left: toLayer(area.left + 8), right: toLayer(right) }

@@ -26,7 +26,7 @@ Open the URL printed by Vite in a browser with WebGL 2. The viewer connects to `
 
 A new campus starts at 07:30 (tick 45). Run `START_TICK=0 pnpm run server` to start a new campus at midnight. The server resumes existing state from `.local/world_state/`. To try another starting time with a separate save, set `CAMPUS_STATE_DIR` to a new directory inside this project.
 
-Playback begins when the first viewer connects. In **校园手册**, select a student and switch between **日程**, **记忆与梦境**, and **关系与人设** to inspect plans, experiences, dreams and classmates, or edit the student's persona. **模型配置** sets up named providers, a campus default and individual assignments. **测试打断重排** during a walk lets you watch the remaining route resume.
+Playback begins when the first viewer connects. In **校园手册**, select a student and switch between **日程**, **记忆与梦境**, and **关系与人设** to inspect plans, experiences, dreams and classmates, or edit the student's persona. **模型配置** sets up named providers, a campus default and individual assignments. Use **重排** during a walk to see the remaining route resume after an interruption.
 
 ### Model configuration
 
@@ -38,7 +38,9 @@ Run `pnpm test:kernel` for the Stage 1 and Stage 2 suites, including provider ro
 
 ## Explore
 
-Drag with the left mouse button to pan, scroll to zoom, and drag with the right button to rotate or tilt. Hover over a roof to see the furnished room. Select a student to follow them, choose a destination and press **移动前往**. **测试气泡** shows a message over the selected student. The offline demo also has a time slider for exploring the lighting.
+Drag with the left mouse button to pan, scroll to zoom, and drag with the right button to rotate or tilt. Hover over a roof to see the furnished room. Select **街区** to explore the surrounding city and **居中** to return to campus. The south and west gates in `src/renderer/cityLayout.ts` line up with the existing path network. Off-campus areas are currently scenery only.
+
+Select a student to follow them. **取消跟随** frees the camera while keeping the student selected. Choose a destination to preview walking time and press **前往** to start walking. **气泡** shows a message over the selected student. The offline demo also has a time slider for exploring the lighting.
 
 ## Map and walking times
 

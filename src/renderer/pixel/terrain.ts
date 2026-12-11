@@ -1,4 +1,5 @@
 import type { Atlas } from 'town-shared/mapDocument'
+import { clearOfStreets, type CityLayout } from '../cityLayout'
 import { buildingKind } from '../buildings'
 import { planDecor, type DecorPlan } from '../decor'
 import { fromPx, MARGIN, OUTDOOR_SPACE, PIXEL, roomRect, toPx } from '../grid'
@@ -12,10 +13,11 @@ import {
   distance,
   footprint,
   island,
+  mainland,
   MAX_DEPTH,
   placer,
   QUAY,
-  type Design,
+  type Island,
   type Dock,
 } from './island'
 import type { GroundPalette, MapTheme } from '../themes/types'
@@ -63,6 +65,7 @@ export const TERRAIN_SEED = 20260923
  * 和房子重叠的已经去掉
  */
 export interface Ground {
+  city?: CityLayout
   atlas: Atlas
   theme: MapTheme
   seed: number
@@ -87,7 +90,7 @@ export interface Ground {
 /** 这个风格的草坪公园是修剪过的：画修剪条纹、中间不种树、几乎不长草丛（风格包给了条纹色） */
 export const mownLawn = (theme: MapTheme) => theme.ground.lawnStripe !== undefined
 
-export function groundOf(atlas: Atlas, theme: MapTheme, seed = TERRAIN_SEED): Ground {
+export function groundOf(atlas: Atlas, theme: MapTheme, seed = TERRAIN_SEED, city?: CityLayout): Ground {
   const decor = planDecor(atlas, mownLawn(theme))
   const pw = Math.ceil((atlas.canvas.width + 2 * MARGIN) / PIXEL)
   const ph = Math.ceil((atlas.canvas.height + 2 * MARGIN) / PIXEL)
@@ -108,7 +111,9 @@ export function groundOf(atlas: Atlas, theme: MapTheme, seed = TERRAIN_SEED): Gr
   const deck = new Uint8Array(pw * ph)
   for (let i = 0; i < pw * ph; i++) deck[i] = kindAt(i) === 'harbor' && !wet[i] ? 1 : 0
   const design = designOf(atlas.island, pw, ph)
-  const coast = coastOf(atlas, decor.harbors, content, deck, wet, design, pw, ph, seed)
+  const coast = city
+    ? coastOf(mainland(design, wet, pw, ph), wet, pw, ph)
+    : coastOf(island(atlas, { content, water: wet, deck, facing: decor.harbors, design }, pw, ph, seed), wet, pw, ph)
   const layers: Layers = {
     pw,
     ph,
@@ -165,10 +170,19 @@ export function groundOf(atlas: Atlas, theme: MapTheme, seed = TERRAIN_SEED): Gr
     head: [d.head[0] * PIXEL, d.head[1] * PIXEL] as [number, number],
   }))
   const open = openGround(atlas, layers)
+  if (city) {
+    decor.vegetation = decor.vegetation.filter(v => clearOfStreets(city, v.x, v.y))
+    for (let y = 0; y < ph; y++) {
+      for (let x = 0; x < pw; x++) {
+        if (!clearOfStreets(city, fromPx(x), fromPx(y))) open[y * pw + x] = 0
+      }
+    }
+  }
   const shore = shoreOf(layers)
   const bridges = bridgesOf(atlas, coast.inland, pw, ph)
   return {
     atlas,
+    city,
     theme,
     seed,
     decor,
@@ -399,28 +413,8 @@ function landMasks(
 }
 
 /** 孤岛的海岸（见 island.ts），再把外圈并进 wet、码头的木墙从 wet 里划掉；seaAround 是一处周围 21×21 里海的比例 */
-function coastOf(
-  atlas: Atlas,
-  facing: Map<string, [number, number]>,
-  content: Uint8Array,
-  deck: Uint8Array,
-  wet: Uint8Array,
-  design: Design | undefined,
-  pw: number,
-  ph: number,
-  seed: number
-) {
-  const {
-    sea,
-    inland,
-    spring,
-    mirror,
-    piers,
-    quay,
-    rocks,
-    docks,
-    toSea: depth,
-  } = island(atlas, { content, water: wet, deck, facing, design }, pw, ph, seed)
+function coastOf(surface: Island, wet: Uint8Array, pw: number, ph: number) {
+  const { sea, inland, spring, mirror, piers, quay, rocks, docks, toSea: depth } = surface
   for (let i = 0; i < pw * ph; i++) if (sea[i]) wet[i] = 1
   const R = 10
   const seaSum = new Int32Array((pw + 1) * (ph + 1))

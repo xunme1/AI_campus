@@ -9,7 +9,6 @@
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></symbol>
       <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5c4-1.3 6-.8 9 1.2 3-2 5-2.5 9-1.2v14c-4-1.3-6-.8-9 1.2-3-2-5-2.5-9-1.2zM12 6v14"/></symbol>
       <symbol id="i-collapse" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
@@ -23,10 +22,23 @@
       <symbol id="i-grid" viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 6zM3 14l9 6 9-6"/></symbol>
       <symbol id="i-center" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
       <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 3v6"/></symbol>
+      <symbol id="i-campus" viewBox="0 0 32 32">
+        <path fill="currentColor" stroke="none" d="M2 11 16 3l14 8v2H2zM5 15h3v8H5zm6 0h3v8h-3zm7 0h3v8h-3zm6 0h3v8h-3zM3 24h26v2H3z"/>
+        <circle cx="16" cy="9" r="1.8" fill="var(--pine)" stroke="none"/>
+        <path d="M3 29q3-2 6 0t6 0 6 0 6 0" stroke-width="1.6"/>
+      </symbol>
+      <symbol id="i-city" viewBox="0 0 24 24"><path d="M2 21h20M4 20V8h6v12m0-12V3h7v17m0-10h4v10M7 12v.5m0 3v.5M13.5 7v.5m0 3v.5m0 3v.5"/></symbol>
+      <symbol id="i-model" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10"/><circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3zM4 7h1m14 0h1M4 12h1m14 0h1M4 17h1m14 0h1"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></symbol>
+      <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M15 4.5a3.5 3.5 0 0 1 0 7M18 14q4 1 4 6"/></symbol>
+      <symbol id="i-zap" viewBox="0 0 24 24"><path d="m14 2-11 12h8l-1 8 11-13h-8z" fill="currentColor"/></symbol>
+      <symbol id="i-meal" viewBox="0 0 24 24"><path d="M4 3v6q3.4 4.4 7 0V3M7.5 3v18M19 21V3q-4 2-4 10h4"/></symbol>
+      <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M9 6h8a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h8"/></symbol>
     </svg>
     <main id="map" aria-label="可交互的高清像素校园地图"></main>
     <header class="campus-title float">
-      <span class="map-mark"><svg class="icon"><use href="#i-map"/></svg></span>
+      <span class="map-mark"><svg class="icon"><use href="#i-campus"/></svg></span>
       <div><h1>镜湖校园</h1><span lang="en">Jinghu Campus</span></div>
     </header>
     <aside id="guide" class="guide float" aria-labelledby="guide-title">
@@ -34,111 +46,131 @@
         <label class="guide-heading" for="guide-toggle">
           <svg class="icon"><use href="#i-book"/></svg><span id="guide-title">校园手册</span>
         </label>
+        <span id="connection-mode" class="mode-badge"></span><time id="mini-clock"></time>
         <div class="guide-shortcuts">
-          <button id="open-model-settings" type="button" aria-haspopup="dialog" hidden>模型配置</button>
-          <button id="open-recordings" type="button" aria-haspopup="dialog" hidden>录像</button>
-          <button id="open-reset" type="button" aria-haspopup="dialog" hidden>重置</button>
+          <button id="open-model-settings" type="button" aria-haspopup="dialog" aria-label="模型配置" title="模型配置" hidden><svg class="icon"><use href="#i-model"/></svg></button>
+          <button id="open-recordings" type="button" aria-haspopup="dialog" aria-label="录像" title="录像" hidden><svg class="icon"><use href="#i-film"/></svg></button>
+          <button id="open-reset" type="button" aria-haspopup="dialog" aria-label="重置" title="重置" hidden><svg class="icon"><use href="#i-reset"/></svg></button>
         </div>
         <button id="guide-toggle" type="button" aria-expanded="true" aria-controls="guide-body" aria-label="收起校园手册">
           <svg class="icon toggle-chevron"><use href="#i-collapse"/></svg>
         </button>
       </div>
       <div id="guide-body">
-        <div id="replay-banner" hidden>
-          <div><strong id="replay-heading"></strong><small>只读 · 拖动时间轴查看此刻的校园</small></div>
-          <button id="exit-replay" type="button">退出回放</button>
-        </div>
-        <p id="thinking-banner" role="status" hidden></p>
-        <section class="environment" aria-labelledby="environment-label">
-          <div class="section-title">
-            <h2 id="environment-label">时间与天气</h2>
-            <span id="connection-mode" class="mode-badge"></span>
+        <section class="environment" aria-label="时间与天气">
+          <div class="clock-face">
+            <svg class="skyline" aria-hidden="true" viewBox="0 0 185 68" fill="none">
+              <circle class="sun" cx="140" cy="22" r="14" fill="#f8d68b"/>
+              <path class="moon" d="M146 9a14 14 0 1 0 7 22 15 15 0 0 1-7-22" fill="#f7eabb"/>
+              <path fill="currentColor" opacity=".22" d="M0 59h12V42h12v9h6V30h8v-7h7v7h4v20h6V40h9v15h35V35h13V14h12v32h9v-8h20V25h6v-9h7v9h7v24h12v19H0z"/>
+              <g fill="currentColor" opacity=".55">
+                <path d="M48 64V43h20v-6h28v6h19v22zm20-29 14-10 14 10zm7-8V14h14v13l-7-5zm0-15L82 3l7 9z"/>
+                <path d="m20 58 7-17 7 17h-6v6h-2v-6zm9-4 8-22 8 22h-6v8h-4v-8zm87 0 9-24 9 24h-7v10h-4V54zm16 4 6-17 7 17h-5v7h-4v-7zm15-4 10-26 10 26h-8v10h-4V54z"/>
+              </g>
+              <circle cx="82" cy="19" r="3" fill="#f6d996"/>
+              <path stroke="var(--sky)" stroke-width="4" stroke-dasharray="4 5" d="M53 49h13m-13 8h13m33-8h13m-13 8h13m-41-5v9m7-9v9m7-9v9m7-9v9"/>
+              <path fill="currentColor" d="M0 67q26-12 48-7t44 1q12-3 30 1t30-6q13-8 33 1v11H0" opacity=".7"/>
+              <path stroke="currentColor" stroke-linecap="round" opacity=".72" d="M12 22h18m-10-4h16m120 21h20M56 15l4 2 4-3m-16-3 3 2 3-3"/>
+            </svg>
+            <div id="local-clock">
+              <output id="clock" for="time">09:30</output>
+              <span id="local-period"></span>
+            </div>
+            <div id="kernel-playback" hidden>
+              <strong id="kernel-clock"></strong>
+              <div class="clock-meta"><span id="kernel-day"></span><span id="kernel-tick"></span></div>
+            </div>
           </div>
-          <div id="local-clock">
-            <output id="clock" for="time">09:30</output>
+          <div id="time-adjust">
             <input id="time" type="range" min="0" max="1440" step="1" value="570" aria-label="校园时间" aria-valuetext="09:30" />
             <div class="time-scale" aria-hidden="true"><span>00:00</span><span>12:00</span><span>24:00</span></div>
           </div>
-          <div id="kernel-playback" hidden>
-            <div class="kernel-time"><strong id="kernel-clock"></strong><span id="kernel-tick"></span></div>
-            <div class="playback-actions">
-              <button id="play-pause" type="button">▶ 播放</button>
-              <button id="step-once" type="button">单步 +10分</button>
-              <select id="kernel-speed" aria-label="播放速度">
-                <option value="1">1x</option><option value="2">2x</option><option value="5">5x</option>
-              </select>
-            </div>
-            <button id="record-toggle" class="record-toggle" type="button" hidden>● 开始录制</button>
+          <div class="playback-actions" id="playback-actions" hidden>
+            <button id="play-pause" type="button">▶ 播放</button>
+            <button id="step-once" type="button">单步 +10分</button>
+            <select id="kernel-speed" aria-label="播放速度">
+              <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
+            </select>
+            <button id="record-toggle" class="record-toggle" type="button" hidden>开始录制</button>
           </div>
           <div class="weather-picker" role="group" aria-label="天气">
-            <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴</button>
+            <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴天</button>
             <button type="button" data-weather="cloudy" aria-pressed="false"><svg class="icon"><use href="#i-cloud"/></svg>多云</button>
             <button type="button" data-weather="rain" aria-pressed="false"><svg class="icon"><use href="#i-rain"/></svg>雨</button>
             <button type="button" data-weather="snow" aria-pressed="false"><svg class="icon"><use href="#i-snow"/></svg>雪</button>
           </div>
         </section>
-        <section aria-labelledby="students-label">
-          <div class="section-title"><h2 id="students-label">在校学生</h2><span id="student-count" class="count"></span></div>
-          <div id="students" role="group" aria-label="选择并跟随学生"></div>
-        </section>
-        <section class="travel" aria-labelledby="selected-name">
-          <div class="section-title"><h2 id="selected-name">学生动态</h2><span id="student-status"></span></div>
-          <p class="current-place"><svg class="icon"><use href="#i-pin"/></svg><span id="current-locale">载入中…</span></p>
-          <div id="kernel-inspector" hidden>
-            <div class="handbook-tabs" role="tablist" aria-label="学生手册">
-              <button type="button" role="tab" id="tab-schedule" aria-selected="true" aria-controls="panel-schedule">日程</button>
-              <button type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="panel-memory" tabindex="-1">记忆与梦境</button>
-              <button type="button" role="tab" id="tab-persona" aria-selected="false" aria-controls="panel-persona" tabindex="-1">关系与人设</button>
-            </div>
-            <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule">
-              <div class="needs">
-                <label>精力 <meter id="energy" min="0" max="100"></meter><span id="energy-value"></span></label>
-                <label>饥饿 <meter id="hunger" min="0" max="100"></meter><span id="hunger-value"></span></label>
-              </div>
-              <div id="today-appointments" hidden>
-                <h3>今日约定</h3>
-                <ul id="appointment-list"></ul>
-              </div>
-              <div class="inspector-title"><h3>当前日程进度</h3><span id="step-progress"></span></div>
-              <ol id="schedule" class="timeline"></ol>
-              <h3>最近行动历程</h3>
-              <ol id="history" class="timeline history" aria-label="最近行动，最新在前"></ol>
-              <p id="history-empty">完成行动后会记录在这里。</p>
-              <div class="test-actions">
-                <button id="interrupt" type="button">测试打断重排</button>
-                <button id="encounter" type="button">测试偶遇</button>
-              </div>
-            </div>
-            <div id="panel-memory" role="tabpanel" aria-labelledby="tab-memory" hidden></div>
-            <div id="panel-persona" role="tabpanel" aria-labelledby="tab-persona" hidden>
-              <h3>同学关系</h3>
-              <div id="relationship-list"></div>
-              <form id="persona-form" class="handbook-form">
-                <h3>我的人设</h3>
-                <label>性格<textarea name="personality" required rows="2"></textarea></label>
-                <label>爱好（用顿号分隔）<input name="hobbies" /></label>
-                <label>生活与学习习惯<textarea name="habits" required rows="2"></textarea></label>
-                <label>说话风格<textarea name="speakingStyle" required rows="2"></textarea></label>
-                <label>近期状态<textarea name="bio" required rows="2"></textarea></label>
-                <label>补充设定<textarea name="customNotes" rows="2"></textarea></label>
-                <button type="submit">保存人设</button>
-              </form>
-              <form id="routing-form" class="handbook-form">
-                <label>这位同学的模型<select name="provider"></select></label>
-                <button type="submit">保存模型分配</button>
-              </form>
-            </div>
+        <div id="guide-content" class="guide-content">
+          <div id="replay-banner" hidden>
+            <div><strong id="replay-heading"></strong><small>只读 · 拖动时间轴查看此刻的校园</small></div>
+            <button id="exit-replay" type="button">退出回放</button>
           </div>
+          <p id="thinking-banner" role="status" hidden></p>
+          <section class="roster" aria-labelledby="students-label">
+            <div class="section-title"><h2 id="students-label"><svg class="icon"><use href="#i-group"/></svg>在校学生 <span id="student-count" class="count"></span></h2>
+              <button id="follow" type="button" aria-pressed="false"><svg class="icon"><use href="#i-center"/></svg><span>跟随视角</span></button></div>
+            <div id="students" role="group" aria-label="选择并跟随学生"></div>
+          </section>
+          <section class="travel" aria-labelledby="selected-name">
+            <div class="section-title"><h2><span id="selected-name">学生动态</span><small id="selected-major"></small></h2><span id="student-status"></span></div>
+            <p class="current-place"><svg class="icon"><use href="#i-pin"/></svg><span id="current-locale">载入中…</span></p>
+            <div id="kernel-inspector" hidden>
+              <div class="needs">
+                  <label><svg class="icon"><use href="#i-zap"/></svg>精力 <meter id="energy" min="0" max="100"></meter><span id="energy-value"></span></label>
+                  <label><svg class="icon"><use href="#i-meal"/></svg>饥饿 <meter id="hunger" min="0" max="100"></meter><span id="hunger-value"></span></label>
+                </div>
+              <div class="handbook-tabs" role="tablist" aria-label="学生手册">
+                <button type="button" role="tab" id="tab-schedule" aria-selected="true" aria-controls="panel-schedule">日程</button>
+                <button type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="panel-memory" tabindex="-1">记忆与梦境</button>
+                <button type="button" role="tab" id="tab-persona" aria-selected="false" aria-controls="panel-persona" tabindex="-1">关系与人设</button>
+              </div>
+              <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule">
+                <div id="today-appointments" hidden>
+                  <h3>今日约定</h3>
+                  <ul id="appointment-list"></ul>
+                </div>
+                <div class="inspector-title"><h3>今日行程</h3><span id="step-progress"></span></div>
+                <ol id="schedule" class="timeline"></ol>
+                <h3>最近行动</h3>
+                <ol id="history" class="timeline history" aria-label="最近行动，最新在前"></ol>
+                <p id="history-empty">完成行动后会记录在这里。</p>
+              </div>
+              <div id="panel-memory" role="tabpanel" aria-labelledby="tab-memory" hidden></div>
+              <div id="panel-persona" role="tabpanel" aria-labelledby="tab-persona" hidden>
+                <h3>同学关系</h3>
+                <div id="relationship-list"></div>
+                <form id="persona-form" class="handbook-form">
+                  <h3>我的人设</h3>
+                  <label>性格<textarea name="personality" required rows="2"></textarea></label>
+                  <label>爱好（用顿号分隔）<input name="hobbies" /></label>
+                  <label>生活与学习习惯<textarea name="habits" required rows="2"></textarea></label>
+                  <label>说话风格<textarea name="speakingStyle" required rows="2"></textarea></label>
+                  <label>近期状态<textarea name="bio" required rows="2"></textarea></label>
+                  <label>补充设定<textarea name="customNotes" rows="2"></textarea></label>
+                  <button type="submit">保存人设</button>
+                </form>
+                <form id="routing-form" class="handbook-form">
+                  <label>这位同学的模型<select name="provider"></select></label>
+                  <button type="submit">保存模型分配</button>
+                </form>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="command-bar">
+          <p id="kernel-message" role="status" hidden></p>
           <div class="target-row">
-            <label for="destination">目的地</label>
+            <label for="destination"><svg class="icon"><use href="#i-pin"/></svg>目的地</label>
             <select id="destination"></select>
+            <span id="travel-time"></span>
           </div>
           <div class="actions">
-            <button id="move" class="primary" type="button"><svg class="icon"><use href="#i-walk"/></svg>移动前往</button>
-            <button id="speak" type="button"><svg class="icon"><use href="#i-bubble"/></svg>测试气泡</button>
+            <button id="move" aria-label="移动前往" class="primary" type="button" title="移动前往"><svg class="icon"><use href="#i-walk"/></svg>前往</button>
+            <button id="speak" type="button" aria-label="测试气泡" title="测试气泡"><svg class="icon"><use href="#i-bubble"/></svg>气泡</button>
+            <button id="interrupt" type="button" aria-label="测试打断重排" title="测试打断重排" hidden><svg class="icon"><use href="#i-route"/></svg>重排</button>
+            <button id="encounter" type="button" aria-label="测试偶遇" title="测试偶遇" hidden><svg class="icon"><use href="#i-group"/></svg>偶遇</button>
           </div>
-          <p id="kernel-message" role="status" hidden></p>
-        </section>
+        </div>
       </div>
     </aside>
     <dialog id="reset-dialog" class="archive-dialog" aria-labelledby="reset-title">
@@ -202,6 +234,7 @@
       <div class="camera-picker float" role="group" aria-label="相机预设">
         <button type="button" data-camera="street"><svg class="icon"><use href="#i-street"/></svg>街景</button>
         <button type="button" data-camera="overhead"><svg class="icon"><use href="#i-grid"/></svg>俯视</button>
+        <button type="button" data-camera="city"><svg class="icon"><use href="#i-city"/></svg>街区</button>
         <button type="button" data-camera="center"><svg class="icon"><use href="#i-center"/></svg>居中</button>
       </div>
       <p class="map-help float"><svg class="icon"><use href="#i-mouse"/></svg>拖动平移 <i></i> 滚轮缩放 <i></i> 右拖旋转 <i></i> 悬停揭顶</p>

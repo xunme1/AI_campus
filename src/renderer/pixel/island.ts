@@ -667,6 +667,19 @@ function toSeaDistance(sea: Uint8Array, water: Uint8Array, pw: number, ph: numbe
   return toSea
 }
 
+/** A mainland still needs the pond's depth and reflection mask. Skip island
+ * erosion, sand, reefs and docks entirely when there is no external coastline. */
+export function mainland(design: Design | undefined, water: Uint8Array, pw: number, ph: number): Island {
+  const empty = () => new Uint8Array(pw * ph)
+  const inland = design?.water ?? empty()
+  for (let i = 0; i < water.length; i++) if (inland[i]) water[i] = 1
+  const sea = empty()
+  return {
+    sea, inland, spring: design?.spring ?? empty(), mirror: design?.mirror ?? empty(),
+    piers: empty(), quay: empty(), rocks: empty(), docks: [], toSea: toSeaDistance(sea, water, pw, ph),
+  }
+}
+
 /**
  * content 标出镇上的东西（不含原有水面），water 标出港口和公园里原有的水（码头的木墙会从里面划掉，
  * 画好的海岸里的岛内水面会并进来），deck 标出港口的木码头，facing 是各港口朝海的方向（见 decor.ts），

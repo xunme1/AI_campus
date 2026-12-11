@@ -10,6 +10,7 @@ import { DEFAULT_PITCH, PITCH_MAX } from './hd2d/layout'
 import type { PropPlacement } from './hd2d/props'
 import type { HdScene } from './hd2d/scene'
 import { OY, VILLAGER_HALF, VILLAGER_HEIGHT, VILLAGER_SCALE, villagerPortrait } from './hd2d/villagerSprite'
+import { campusCity } from './cityLayout'
 import { groundOf } from './pixel/terrain'
 import { RoomCovers, RoomPeek } from './rooms'
 import { village } from './themes/village'
@@ -18,7 +19,7 @@ import './scene.css'
 
 export type { MapDocument, ResidentEntry, VillagerLook }
 export type { RosterMember } from 'town-shared/protocol'
-export type CameraPreset = 'street' | 'overhead' | 'center'
+export type CameraPreset = 'street' | 'overhead' | 'center' | 'city'
 type Point = [number, number]
 type Insets = { top: number; right: number; bottom: number; left: number }
 
@@ -115,7 +116,8 @@ export class TownMap {
     const { HdScene } = await import('./hd2d/scene')
     if (this.abort.signal.aborted) return
     const atlas = this.doc.layout
-    const hd = this.hd = new HdScene(atlas, groundOf(atlas, village), this.container, this.svg, true)
+    const city = this.doc.id === 'jinghu-campus' ? campusCity(atlas) : undefined
+    const hd = this.hd = new HdScene(atlas, groundOf(atlas, village, undefined, city), this.container, this.svg, true)
     this.rooms.attach(this.svg, hd.houses)
     hd.onRoomsClosed = (ids) => {
       if (this.rooms.closed(ids)) this.refresh()
@@ -228,6 +230,7 @@ export class TownMap {
       this.bubbles.syncThoughtBubble(member, x, y - height / scaleY)
       visible.push({ id, x, y, feet, extra, mark, body, text: mark.lastElementChild as SVGTextElement })
     }
+    this.bubbles.layout()
     visible.sort((a, b) => Number(a.id === this.selected) - Number(b.id === this.selected) ||
       a.y - b.y || a.id.localeCompare(b.id))
     // getBBox measures the local glyphs, independent of the previous label translation.
@@ -323,9 +326,13 @@ export class TownMap {
     if (preset === 'street') {
       this.hd?.setAngles(DEFAULT_PITCH, 0)
       this.camera.frameArea({ x: this.heart[0] - 1250, y: this.heart[1] - 1020, width: 2500, height: 1870 })
+    } else if (preset === 'city') {
+      this.hd?.setAngles(40, -12)
+      this.camera.frameArea({ x: -1260, y: -1560, width: width + 2520, height: height + 2820 })
     } else {
       this.hd?.setAngles(preset === 'overhead' ? PITCH_MAX : 42, 0)
-      this.camera.frameArea({ x: 0, y: -65, width, height: height + 65 })
+      const edge = preset === 'center' ? 372 : 72
+      this.camera.frameArea({ x: -edge, y: -edge - 65, width: width + edge * 2, height: height + edge * 2 + 65 })
     }
   }
 
