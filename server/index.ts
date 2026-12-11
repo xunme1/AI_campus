@@ -114,7 +114,8 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
     headers.set('Access-Control-Allow-Headers', 'Content-Type')
   }
   const method = request.method
-  const path = new URL(request.url).pathname
+  const parsedUrl = new URL(request.url)
+  const path = parsedUrl.pathname
   try {
     if (method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (method === 'GET') {
@@ -138,13 +139,17 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
           return json(await engine.startRecording(title))
         }
         case '/api/recordings/stop': return json(await engine.stopRecording())
-        case '/api/recordings/import': return json(engine.recordings.importRecording(await jsonBody(request, 25 * 1024 * 1024)))
+        case '/api/recordings/import': return json(engine.recordings.importRecording(await jsonBody(request, 50 * 1024 * 1024)))
       }
     }
     const recording = /^\/api\/recordings\/([^/]+)$/.exec(path)
     if (recording) {
       const id = recording[1]
-      if (method === 'GET') return json(engine.recordings.get(id))
+      if (method === 'GET') {
+        return json(parsedUrl.searchParams.get('compact') === '1'
+          ? engine.recordings.getCompact(id)
+          : engine.recordings.get(id))
+      }
       if (method === 'PATCH') {
         const { title } = requestObject(await jsonBody(request))
         if (typeof title !== 'string' || !title.trim()) throw new Error('请输入录像标题')

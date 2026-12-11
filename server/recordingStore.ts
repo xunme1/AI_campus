@@ -3,7 +3,11 @@ import { closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, o
   renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { CampusRecording, RecordedTickFrame, RecordingMarker, RecordingSummary } from '../src/shared/recordingContracts'
+import type {
+  CampusRecording, CompactCampusRecording, CompactTickFrame, RecordedTickFrame,
+  RecordingMarker, RecordingSummary, StoredCampusRecording,
+} from '../src/shared/recordingContracts'
+import { compactFrame, compactRecording, inflateFrame, inflateRecording } from '../src/shared/recordingCodec'
 import { SLOT_MINUTES, TICKS_PER_DAY } from '../src/shared/simContracts'
 import { readState } from './stateFiles'
 
@@ -262,13 +266,13 @@ function statistics(markers: RecordingMarker[], counted = new Set<string>()) {
   return { keys, counts: { markerCount: markers.length, chatCount, appointmentCount, dreamCount } }
 }
 
-type RecordingHeader = Omit<CampusRecording, 'frames'>
+type RecordingHeader = Omit<CompactCampusRecording, 'frames'>
 
 /** Keep frames first in the JSON object. On a tick we can clone the last committed file,
- * retain its frame prefix, then append only the new frame and the updated small footer.
+ * retain its frame prefix, then append only the new compact frame and the updated small footer.
  * COPYFILE_FICLONE uses copy-on-write when available, with a regular OS copy as fallback.
  */
-function writeArchive(dir: string, header: RecordingHeader, frames: RecordedTickFrame[], prefixBytes?: number) {
+function writeArchive(dir: string, header: RecordingHeader, frames: CompactTickFrame[], prefixBytes?: number) {
   mkdirSync(dir, { recursive: true })
   const file = join(dir, header.id + '.json')
   const temp = file + '.' + randomUUID() + '.tmp'
@@ -308,10 +312,21 @@ function date(value: unknown, fallback: string) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : fallback
 }
 
+function toCompactFrames(frames: readonly RecordedTickFrame[]): CompactTickFrame[] {
+  const out: CompactTickFrame[] = []
+  let prev: RecordedTickFrame | undefined
+  for (const frame of frames) {
+    out.push(compactFrame(frame, prev))
+    prev = frame
+  }
+  return out
+}
+
 export class RecordingStore {
   private readonly catalog = new Map<string, RecordingSummary>()
-  private readonly inMemory = new Map<string, CampusRecording>()
+  private readonly inMemory = new Map<string, CompactCampusRecording>()
   private current?: RecordingHeader
+  private lastFrame?: RecordedTickFrame
   private frameEnd = 0
   private readonly seenEvents = new Set<string>()
   private readonly counted = new Set<string>()
@@ -323,17 +338,27 @@ export class RecordingStore {
       if (!file.isFile() || !file.name.endsWith('.json')) continue
       const id = file.name.slice(0, -5)
       if (!safeFileId.test(id)) continue
-      let saved: CampusRecording
+      let saved: StoredCampusRecording
       try { saved = JSON.parse(readFileSync(join(dir, file.name), 'utf8')) }
       catch (error) {
         if (error instanceof SyntaxError) continue
         throw error
       }
-      if (!saved || saved.id !== id || saved.schemaVersion !== 1 || !Array.isArray(saved.frames) || !saved.frames.length ||
+      if (!saved || saved.id !== id || (saved.schemaVersion !== 1 && saved.schemaVersion !== 2) ||
+          !Array.isArray(saved.frames) || !saved.frames.length ||
           !['saved', 'recording'].includes(saved.status) || typeof saved.updatedAt !== 'string' || !Array.isArray(saved.markers)) continue
-      const { frames, ...header } = saved
-      if (header.status === 'recording') this.persist({ ...header, status: 'saved' }, frames)
-      else this.index(header)
+      if (saved.schemaVersion === 1) {
+        // Automatically migrate legacy v1 files to lossless compact v2 on load.
+        const compacted = compactRecording(saved)
+        const { frames, ...header } = compacted
+        this.persist({ ...header, status: 'saved' }, frames)
+      } else if (saved.status === 'recording') {
+        const { frames, ...header } = saved
+        this.persist({ ...header, status: 'saved' }, frames)
+      } else {
+        const { frames: _frames, ...header } = saved
+        this.index(header)
+      }
     }
   }
 
@@ -348,7 +373,7 @@ export class RecordingStore {
     return structuredClone(summary)
   }
 
-  private persist(header: RecordingHeader, frames: RecordedTickFrame[], keepFrames = false) {
+  private persist(header: RecordingHeader, frames: CompactTickFrame[], keepFrames = false) {
     if (this.dir !== null) {
       const end = writeArchive(this.dir, header, frames, keepFrames ? this.frameEnd : undefined)
       if (header.status === 'recording') this.frameEnd = end
@@ -358,15 +383,31 @@ export class RecordingStore {
       this.inMemory.set(header.id, { ...header, frames: allFrames })
     }
     if (header.status === 'recording') this.current = header
-    else if (this.current?.id === header.id) this.current = undefined
+    else if (this.current?.id === header.id) {
+      this.current = undefined
+      this.lastFrame = undefined
+    }
     return this.index(header)
   }
 
-  get(id: string): CampusRecording {
+  private readStored(id: string): StoredCampusRecording {
     if (!this.catalog.has(id)) throw new RecordingError(404, '找不到这段录像。')
-    const rec = this.dir === null ? structuredClone(this.inMemory.get(id)) : readState<CampusRecording>(this.dir, id + '.json')
+    const rec = this.dir === null
+      ? structuredClone(this.inMemory.get(id))
+      : readState<StoredCampusRecording>(this.dir, id + '.json')
     if (!rec) throw new RecordingError(404, '找不到这段录像。')
     return rec
+  }
+
+  /** Returns a hydrated v1 recording for compatibility with direct frame consumers and tests. */
+  get(id: string): CampusRecording {
+    return inflateRecording(this.readStored(id))
+  }
+
+  /** Returns the compact v2 wire representation for fast replay transfer and slim JSON exports. */
+  getCompact(id: string): CompactCampusRecording {
+    const rec = this.readStored(id)
+    return rec.schemaVersion === 2 ? rec : compactRecording(rec)
   }
 
   sanitizeTitle(title: string | undefined): string | undefined {
@@ -388,8 +429,9 @@ export class RecordingStore {
     const result = this.persist({ id, title: name || '校园录像 · 第 ' + first.day + ' 天', status: 'recording',
       mapHash: this.mapHash, createdAt: now, updatedAt: now, startDay: first.day, startTick: first.tickInDay,
       endDay: first.day, endTick: first.tickInDay, frameCount: 1, ...counts,
-      modelsUsed: safeModels(modelsUsed, first.students, secrets), schemaVersion: 1,
-      slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY, markers }, [first])
+      modelsUsed: safeModels(modelsUsed, first.students, secrets), schemaVersion: 2,
+      slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY, markers }, [compactFrame(first)])
+    this.lastFrame = first
     this.seenEvents.clear()
     for (const id of events.keys()) this.seenEvents.add(id)
     this.counted.clear()
@@ -402,6 +444,7 @@ export class RecordingStore {
     if (!rec) return
     const secrets = this.secretValues()
     const next = safeFrame({ ...frame, index: rec.frameCount }, secrets)
+    const delta = compactFrame(next, this.lastFrame)
     const events = frameEvents(next, this.seenEvents)
     const added = [...events.values()].map(event => event.marker)
     const { keys, counts } = statistics(added, this.counted)
@@ -409,7 +452,8 @@ export class RecordingStore {
       markerCount: rec.markerCount + counts.markerCount, chatCount: rec.chatCount + counts.chatCount,
       appointmentCount: rec.appointmentCount + counts.appointmentCount, dreamCount: rec.dreamCount + counts.dreamCount,
       modelsUsed: modelsUsed ? safeModels(modelsUsed, next.students, secrets) : rec.modelsUsed,
-      updatedAt: new Date().toISOString(), frameCount: next.index + 1, endDay: next.day, endTick: next.tickInDay }, [next], true)
+      updatedAt: new Date().toISOString(), frameCount: next.index + 1, endDay: next.day, endTick: next.tickInDay }, [delta], true)
+    this.lastFrame = next
     for (const key of keys) this.counted.add(key)
     for (const id of events.keys()) this.seenEvents.add(id)
     return result
@@ -425,7 +469,7 @@ export class RecordingStore {
     if (!name) throw new RecordingError(400, '请填写录像标题。')
     const metadata = { title: name, updatedAt: new Date().toISOString() }
     if (this.current?.id === id) return this.persist({ ...this.current, ...metadata }, [], true)
-    const { frames, ...header } = this.get(id)
+    const { frames, ...header } = this.getCompact(id)
     return this.persist({ ...header, ...metadata }, frames)
   }
 
@@ -433,7 +477,10 @@ export class RecordingStore {
     if (this.dir !== null) rmSync(join(this.dir, id + '.json'), { force: true })
     this.catalog.delete(id)
     this.inMemory.delete(id)
-    if (this.current?.id === id) this.current = undefined
+    if (this.current?.id === id) {
+      this.current = undefined
+      this.lastFrame = undefined
+    }
   }
 
   discard() { if (this.current) this.remove(this.current.id) }
@@ -450,10 +497,24 @@ export class RecordingStore {
 
   importRecording(raw: unknown): RecordingSummary & { mapHashMismatch?: boolean } {
     const input = obj(raw)
-    if (input.schemaVersion !== 1 || input.slotMinutes !== SLOT_MINUTES || input.ticksPerDay !== TICKS_PER_DAY ||
+    if ((input.schemaVersion !== 1 && input.schemaVersion !== 2) ||
+        input.slotMinutes !== SLOT_MINUTES || input.ticksPerDay !== TICKS_PER_DAY ||
         !Array.isArray(input.frames) || !input.frames.length) invalid()
     const secrets = this.secretValues()
-    const frames = input.frames.map(f => safeFrame(f, secrets))
+    const frames: RecordedTickFrame[] = []
+    if (input.schemaVersion === 1) {
+      for (const f of input.frames) frames.push(safeFrame(f, secrets))
+    } else {
+      let prev: RecordedTickFrame | undefined
+      for (const rawDelta of input.frames) {
+        let inflated: RecordedTickFrame
+        try { inflated = inflateFrame(obj(rawDelta) as unknown as CompactTickFrame, prev) }
+        catch { invalid() }
+        const checked = safeFrame(inflated, secrets)
+        frames.push(checked)
+        prev = checked
+      }
+    }
     const first = frames[0], last = frames[frames.length - 1]
     const roster = new Set(first.students.map(s => s.id))
     for (const [index, frame] of frames.entries()) {
@@ -475,10 +536,10 @@ export class RecordingStore {
     const mapHash = label(nonempty(input.mapHash), 160, secrets)
     const now = new Date().toISOString()
     const info = this.persist({ id, mapHash, title: label(str(input.title), 100, secrets) || '导入的校园录像',
-      schemaVersion: 1, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY, status: 'saved',
+      schemaVersion: 2, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY, status: 'saved',
       createdAt: date(input.createdAt, now), updatedAt: now, markers, frameCount: frames.length,
       startDay: first.day, startTick: first.tickInDay, endDay: last.day, endTick: last.tickInDay,
-      ...statistics(markers).counts, modelsUsed: safeModels(input.modelsUsed ?? {}, first.students, secrets) }, frames)
+      ...statistics(markers).counts, modelsUsed: safeModels(input.modelsUsed ?? {}, first.students, secrets) }, toCompactFrames(frames))
     return mapHash === this.mapHash ? info : { ...info, mapHashMismatch: true }
   }
 }

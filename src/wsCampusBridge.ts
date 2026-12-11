@@ -74,10 +74,9 @@ export class WebSocketCampusBridge implements CampusBridge {
 
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     if (!this.connected) throw new Error('校园内核已断开')
-    const url = new URL(this.socket.url)
-    url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
-    url.pathname = path
-    url.search = ''
+    const base = new URL(this.socket.url)
+    base.protocol = base.protocol === 'wss:' ? 'https:' : 'http:'
+    const url = new URL(path, base.origin)
     const response = await fetch(url, { method, signal, credentials: 'omit', cache: 'no-store',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body) })

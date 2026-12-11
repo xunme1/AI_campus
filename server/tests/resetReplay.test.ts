@@ -6,7 +6,8 @@ import { test, type TestContext } from 'node:test'
 import { CampusRoutes } from '../../src/campusRoutes'
 import { ReplayCampusBridge } from '../../src/replayCampusBridge'
 import type { CampusWorldFrame } from '../../src/shared/protocol'
-import type { CampusRecording } from '../../src/shared/recordingContracts'
+import { inflateRecording } from '../../src/shared/recordingCodec'
+import type { CampusRecording, StoredCampusRecording } from '../../src/shared/recordingContracts'
 import { BASE_MS_PER_TICK, type ServerToClientMsg } from '../../src/shared/simContracts'
 import { defaultPersonas } from '../../src/shared/students'
 import { CampusSimulationEngine, type EngineOptions } from '../engine'
@@ -192,7 +193,7 @@ test('recorded keyframes preserve walks, utterances, posters, transcripts, relat
   // A past-due appointment lets the kernel resolve a missed meeting on its normal tick path.
   engine.social.saveAppointment({ ...accepted, id: 'missed-fixture', participantIds: ['student_04', 'student_05'],
     hostId: 'student_04', locale: plaza, startTick: 53 })
-  const live = JSON.parse(read()) as CampusRecording
+  const live = inflateRecording(JSON.parse(read()) as StoredCampusRecording)
   assert.ok(live.frames.length >= 8)
   assert.ok(live.frames[0].walks.some(w => w.studentId === a))
   assert.ok(live.frames.at(-1)!.chatLinesInSlot.length >= 4)
@@ -206,7 +207,9 @@ test('recorded keyframes preserve walks, utterances, posters, transcripts, relat
   assert.ok(completed.relationships[a][b].familiarity > live.frames[0].relationships[a][b].familiarity)
   await engine.runNightlyDreams()
   const stopped = await engine.stopRecording()
-  const recording = JSON.parse(read()) as CampusRecording
+  const rawStored = JSON.parse(read()) as StoredCampusRecording
+  assert.equal(rawStored.schemaVersion, 2)
+  const recording = inflateRecording(rawStored)
   assert.equal(stopped.frameCount, recording.frames.length)
   assert.equal(stopped.markerCount, recording.markers.length)
   assert.deepEqual(new Set(recording.markers.map(m => m.kind)), new Set(['poster', 'chat', 'appointment', 'missed', 'dream']))
@@ -220,6 +223,15 @@ test('recorded keyframes preserve walks, utterances, posters, transcripts, relat
   assert.equal(recording.frames.at(-1)!.memories[a].dreamSummaries.length, 1)
   for (const forbidden of [key, config.providers[0].baseUrl, 'Authorization', 'apiKey']) assert.ok(!read().includes(forbidden))
   assert.deepEqual(readdirSync(dirs.recordingsDir), [summary.id + '.json'])
+  // Compact v2 must be dramatically smaller than verbose v1 while inflating identically.
+  const verboseSize = Buffer.byteLength(JSON.stringify(recording))
+  const compactSize = Buffer.byteLength(read())
+  assert.ok(compactSize * 3 < verboseSize, `expected compact (${compactSize}B) << verbose (${verboseSize}B)`)
+  // Compact v2 export round-trips cleanly through /api/recordings/import as well as legacy v1.
+  const compactExport = await (await api(engine, '/api/recordings/' + summary.id + '?compact=1')).json()
+  assert.equal(compactExport.schemaVersion, 2)
+  const reimported = await (await api(engine, '/api/recordings/import', 'POST', compactExport)).json()
+  assert.deepEqual(engine.recordings.get(reimported.id).frames, recording.frames)
 })
 
 test('the recording and reset HTTP routes validate imports, preserve colliding exports, and report conflicts', async t => {
@@ -248,7 +260,7 @@ test('the recording and reset HTTP routes validate imports, preserve colliding e
   assert.deepEqual(second.frames, exported.frames)
   assert.ok(!JSON.stringify(second).includes(key))
   assert.deepEqual(await (await api(engine, path)).json(), exported)
-  for (const invalid of [{}, { ...payload, schemaVersion: 2 }, { ...payload, frames: [] },
+  for (const invalid of [{}, { ...payload, schemaVersion: 3 }, { ...payload, frames: [] },
     { ...payload, frames: [{ ...payload.frames[0], students: [{}] }] }]) {
     assert.equal((await api(engine, root + '/import', 'POST', invalid)).status, 400)
   }
@@ -308,7 +320,7 @@ test('a restarted recording library recovers an unfinished recording through its
   assert.equal(restored.recordings.active, undefined)
   const recovered = restored.recordings.get(id)
   assert.equal(recovered.status, 'saved')
-  assert.deepEqual(recovered.frames, interrupted.frames)
+  assert.deepEqual(recovered.frames, inflateRecording(interrupted).frames)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).status, 'saved')
 })
 

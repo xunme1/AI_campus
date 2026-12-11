@@ -80,3 +80,52 @@ export interface CampusRecording extends RecordingSummary {
   markers: RecordingMarker[]
   frames: RecordedTickFrame[]
 }
+
+/** Lossless sparse patch for an array relative to the previous frame's array. */
+export interface SparseArrayDelta<T> {
+  $len: number
+  $set: [number, T][]
+}
+
+export type CompactArray<T> = T[] | SparseArrayDelta<T>
+
+export interface CompactPersonalMemoryDelta {
+  day?: number
+  dayId?: string
+  todaySchedule?: CompactArray<PersonalMemoryView['todaySchedule'][number]>
+  environmentMemories?: CompactArray<PersonalMemoryView['environmentMemories'][number]>
+  dialogueMemories?: CompactArray<PersonalMemoryView['dialogueMemories'][number]>
+  dreamSummaries?: CompactArray<PersonalMemoryView['dreamSummaries'][number]>
+}
+
+export type CompactStudentDelta = Partial<Omit<StudentKernelSnapshot, 'schedule' | 'actionHistory'>> & {
+  schedule?: CompactArray<StudentKernelSnapshot['schedule'][number]>
+  actionHistory?: CompactArray<StudentKernelSnapshot['actionHistory'][number]>
+  $unset?: string[]
+}
+
+export interface CompactTickFrame {
+  index: number
+  day: number
+  tickInDay: number
+  slotFraction?: number
+  weather: CampusWeather
+  students: CompactStudentDelta[]
+  walks: RecordedWalk[]
+  appointments?: CompactArray<SocialAppointmentSummary>
+  activeChats: ActiveChatSummary[]
+  chatLinesInSlot: RecordedChatCue[]
+  memories?: Record<string, CompactPersonalMemoryDelta>
+  relationships?: Record<string, Record<string, Relationship>>
+  bulletinBoards?: PublicWorldState['bulletinBoards']
+}
+
+export interface CompactCampusRecording extends RecordingSummary {
+  schemaVersion: 2
+  slotMinutes: typeof SLOT_MINUTES
+  ticksPerDay: typeof TICKS_PER_DAY
+  markers: RecordingMarker[]
+  frames: CompactTickFrame[]
+}
+
+export type StoredCampusRecording = CampusRecording | CompactCampusRecording

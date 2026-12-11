@@ -1,4 +1,5 @@
-import type { CampusRecording, RecordingMarker, RecordingSummary } from '../shared/recordingContracts'
+import { inflateRecording } from '../shared/recordingCodec'
+import type { CampusRecording, RecordingMarker, RecordingSummary, StoredCampusRecording } from '../shared/recordingContracts'
 import type { WorldMeta } from '../shared/simContracts'
 import type { ReplayCampusBridge } from '../replayCampusBridge'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
@@ -10,6 +11,13 @@ const icons: Record<RecordingMarker['kind'], string> = {
 
 const dayTime = (day: number, tick: number) => `第 ${day} 天 ${tickTime(tick)}`
 
+function formatSize(bytes?: number) {
+  if (bytes === undefined || !Number.isFinite(bytes)) return ''
+  if (bytes < 1024) return ` · ${bytes} B`
+  if (bytes < 1024 * 1024) return ` · ${(bytes / 1024).toFixed(1)} KB`
+  return ` · ${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 function makeButton(label: string, click: () => void) {
   const button = document.createElement('button')
   button.type = 'button'
@@ -18,7 +26,7 @@ function makeButton(label: string, click: () => void) {
   return button
 }
 
-function download(recording: CampusRecording) {
+function download(recording: StoredCampusRecording) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(recording)], { type: 'application/json' }))
   const a = document.createElement('a')
   const title = recording.title.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '-').trim().replace(/[. ]+$/g, '').slice(0, 100)
@@ -93,7 +101,7 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     const heading = document.createElement('strong')
     heading.textContent = summary.title
     const span = document.createElement('p')
-    span.textContent = `${dayTime(summary.startDay, summary.startTick)} → ${dayTime(summary.endDay, summary.endTick)} · ${summary.frameCount} 帧`
+    span.textContent = `${dayTime(summary.startDay, summary.startTick)} → ${dayTime(summary.endDay, summary.endTick)} · ${summary.frameCount} 帧${formatSize(summary.fileSizeBytes)}`
     const stats = document.createElement('p')
     stats.textContent = `💬 ${summary.chatCount} 对话 · 🤝 ${summary.appointmentCount} 约会 · 🌙 ${summary.dreamCount} 梦境`
     const models = document.createElement('div')
@@ -110,10 +118,10 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     edit.className = 'record-edit'
     const path = '/api/recordings/' + encodeURIComponent(summary.id)
     const open = makeButton('回放', () => void run(status, async remote => {
-      const recording = await remote.request<CampusRecording>(path, 'GET', undefined, signal)
+      const stored = await remote.request<StoredCampusRecording>(path + '?compact=1', 'GET', undefined, signal)
       if (remote !== live || !library.open) return
       library.close()
-      actions.enter(recording)
+      actions.enter(inflateRecording(stored))
     }))
     const rename = makeButton('重命名', () => {
       const input = document.createElement('input')
@@ -137,7 +145,7 @@ export function recordingHandbook(signal: AbortSignal, actions: {
       input.select()
     })
     const exportButton = makeButton('导出 JSON', () => void run(status, async remote => {
-      const data = await remote.request<CampusRecording>(path, 'GET', undefined, signal)
+      const data = await remote.request<StoredCampusRecording>(path + '?compact=1', 'GET', undefined, signal)
       if (remote === live && library.open) download(data)
     }))
     function cancel() {
