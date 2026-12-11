@@ -53,7 +53,7 @@ function applyPatch(current: StudentPersona, patch: unknown): StudentPersona {
 }
 
 export class PersonaStore {
-  private readonly overrides: Record<string, Partial<StudentPersona>>
+  private overrides: Record<string, Partial<StudentPersona>>
   constructor(private readonly stateDir: string | null = DEFAULT_STATE_DIR) {
     this.overrides = readState(stateDir, 'personas.json') ?? {}
   }
@@ -65,6 +65,11 @@ export class PersonaStore {
   }
 
   all() { return defaultPersonas.map(p => this.get(p.id)) }
+
+  reset() {
+    writeState(this.stateDir, 'personas.json', {})
+    this.overrides = {}
+  }
 
   update(id: string, patch: unknown) {
     const next = applyPatch(this.get(id), patch)

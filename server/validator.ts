@@ -225,6 +225,7 @@ export function repairSchedule(ctx: ScheduleParams): ScheduleStep[] {
 }
 
 export interface BarrierWorld {
+  signal?: AbortSignal
   meta: WorldMeta
   students: StudentKernelSnapshot[]
   topology: CampusTopology
@@ -259,10 +260,12 @@ export async function runValidationBarrier(world: BarrierWorld, agentIds: readon
         schedule = world.replan || ctx.interruptedTrip
           ? await planner.replanRemaining(ctx, errors)
           : await planner.planDay(ctx, errors)
+        world.signal?.throwIfAborted()
         const result = validateSchedule({ ...ctx, schedule })
         if (result.ok) return { student, schedule, errors, attempts: attempt, repaired: false }
         errors = result.issues
       } catch (err) {
+        world.signal?.throwIfAborted()
         const detail = err instanceof Error ? err.message : typeof err === 'string' ? err : '规划器未提供错误说明'
         errors = [{ stepIndex: -1, code: 'planner_failed', message: `规划失败，请重新提交完整日程。原因：${detail}` }]
       }
@@ -274,6 +277,7 @@ export async function runValidationBarrier(world: BarrierWorld, agentIds: readon
   }))
 
   // Commit only once every participant has passed, including repaired schedules.
+  world.signal?.throwIfAborted()
   for (const { student, schedule, errors, attempts } of plans) {
     student.schedule = schedule
     student.activeStepIndex = 0

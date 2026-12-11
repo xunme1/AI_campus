@@ -181,6 +181,8 @@ export interface StudentFrame {
 /** Complete serializable snapshot. tick is a transport sequence, including sub-tick walking frames. */
 export interface CampusWorldFrame {
   tick: number
+  /** Place residents immediately after a discontinuous change of time or source. */
+  snap?: boolean
   minutes: number
   weather: CampusWeather
   students: readonly StudentFrame[]

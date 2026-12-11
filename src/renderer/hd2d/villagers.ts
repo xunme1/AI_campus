@@ -289,7 +289,7 @@ export class Villagers {
         v.path = [{ t: this.latest, x: v.at[0], y: v.at[1] }]
       }
       const end = v.path[v.path.length - 1]
-      const snap = p.seatPropId || (import.meta.env.DEV && p.snap)
+      const snap = p.seatPropId || p.snap
       if (end.x === p.x && end.y === p.y && !(snap && v.path.length > 1)) continue
       if (snap || !p.visible || Math.hypot(p.x - end.x, p.y - end.y) > JUMP) {
         // 看不见的人、进出门换地点的人直接放到新位置

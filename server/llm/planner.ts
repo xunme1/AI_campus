@@ -8,8 +8,8 @@ export type ExecuteScheduleTool = (name: string, args: unknown) => { ok: boolean
 export interface PlanningResult { attempts: number; errors: string[] }
 
 export interface SparsePlannerPort {
-  planWakeUp(input: PlanningInput, execute: ExecuteScheduleTool): Promise<PlanningResult>
-  planGap(input: PlanningInput, execute: ExecuteScheduleTool): Promise<PlanningResult>
+  planWakeUp(input: PlanningInput, execute: ExecuteScheduleTool, signal?: AbortSignal): Promise<PlanningResult>
+  planGap(input: PlanningInput, execute: ExecuteScheduleTool, signal?: AbortSignal): Promise<PlanningResult>
 }
 
 function jsonCall(value: unknown): Completion['calls'][number] | undefined {
@@ -25,15 +25,15 @@ function jsonCall(value: unknown): Completion['calls'][number] | undefined {
 export class LlmPlanner implements SparsePlannerPort {
   constructor(readonly client: OpenAiCompatibleClient) {}
 
-  planWakeUp(input: PlanningInput, execute: ExecuteScheduleTool) {
-    return this.decide(input, execute, 'wake')
+  planWakeUp(input: PlanningInput, execute: ExecuteScheduleTool, signal?: AbortSignal) {
+    return this.decide(input, execute, 'wake', signal)
   }
 
-  planGap(input: PlanningInput, execute: ExecuteScheduleTool) {
-    return this.decide(input, execute, 'gap')
+  planGap(input: PlanningInput, execute: ExecuteScheduleTool, signal?: AbortSignal) {
+    return this.decide(input, execute, 'gap', signal)
   }
 
-  private async decide(input: PlanningInput, execute: ExecuteScheduleTool, moment: DecisionMoment): Promise<PlanningResult> {
+  private async decide(input: PlanningInput, execute: ExecuteScheduleTool, moment: DecisionMoment, signal?: AbortSignal): Promise<PlanningResult> {
     const messages: ChatMessage[] = [
       { role: 'system', content: buildStudentSystemPrompt(input.persona) },
       { role: 'user', content: buildPlanningPrompt(input, moment) },
@@ -42,8 +42,10 @@ export class LlmPlanner implements SparsePlannerPort {
     for (let attempts = 1; attempts <= 3; attempts++) {
       let reply: Completion
       try {
-        reply = await this.client.complete(input.student.id, { messages, tools: SCHEDULE_TOOLS })
+        reply = await this.client.complete(input.student.id, { messages, tools: SCHEDULE_TOOLS }, signal)
+        signal?.throwIfAborted()
       } catch (error) {
+        signal?.throwIfAborted()
         const message = error instanceof LlmError ? error.message : '模型暂时不可用。'
         errors.push(message)
         // Transport failures already have a deterministic local path. Only malformed output needs a correction.

@@ -2,8 +2,9 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { Readable } from 'node:stream'
 import { DEFAULT_STATE_DIR } from './stateFiles'
 import { WebSocket, WebSocketServer } from 'ws'
-import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg } from '../src/shared/simContracts'
+import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg, type WorldResetOptions } from '../src/shared/simContracts'
 import { CampusSimulationEngine } from './engine'
+import { RecordingError } from './recordingStore'
 import { watchCustomCatalog } from './customCatalog'
 
 function encounterCommand(value: unknown): Extract<ClientToServerMsg, { type: 'trigger_encounter' }> {
@@ -14,7 +15,27 @@ function encounterCommand(value: unknown): Extract<ClientToServerMsg, { type: 't
   return { type: 'trigger_encounter', initiatorId, responderId }
 }
 
-function parseCommand(input: string): ClientToServerMsg {
+function requestObject(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('请发送 JSON 对象')
+  return value as Record<string, unknown>
+}
+
+function resetOptions(value: unknown): WorldResetOptions {
+  const { startTick, resetPersonas, recordingAction, autoRecord, recordingTitle } = requestObject(value)
+  if (startTick !== undefined &&
+      (typeof startTick !== 'number' || !Number.isInteger(startTick) || startTick < 0 || startTick >= TICKS_PER_DAY)) {
+    throw new Error('重置时的起始帧必须是 0～143 的整数')
+  }
+  if (resetPersonas !== undefined && typeof resetPersonas !== 'boolean') throw new Error('恢复人设选项必须为布尔值')
+  if (autoRecord !== undefined && typeof autoRecord !== 'boolean') throw new Error('自动录制选项必须为布尔值')
+  if (recordingTitle !== undefined && typeof recordingTitle !== 'string') throw new Error('录像标题必须为文字')
+  if (recordingAction !== undefined && recordingAction !== 'save' && recordingAction !== 'discard') {
+    throw new Error('请选择保存或放弃当前录像')
+  }
+  return { startTick, resetPersonas, recordingAction, autoRecord, recordingTitle }
+}
+
+export function parseCommand(input: string): ClientToServerMsg {
   const value: unknown = JSON.parse(input)
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('命令必须是 JSON 对象')
   const cmd = value as Record<string, unknown>
@@ -29,12 +50,7 @@ function parseCommand(input: string): ClientToServerMsg {
         return { type: cmd.type, weather: cmd.weather }
       }
       throw new Error('无法识别这种校园天气')
-    case 'reset_day':
-      if (cmd.startTick === undefined) return { type: cmd.type }
-      if (typeof cmd.startTick === 'number' && Number.isInteger(cmd.startTick) && cmd.startTick >= 0 && cmd.startTick < TICKS_PER_DAY) {
-        return { type: cmd.type, startTick: cmd.startTick }
-      }
-      throw new Error('重置时的起始帧必须是 0～143 的整数')
+    case 'reset_day': return { type: cmd.type, ...resetOptions(cmd) }
     case 'move': case 'speak': case 'interrupt_agent': {
       if (typeof cmd.agentId !== 'string' || !cmd.agentId) throw new Error('请选择要操作的同学')
       if (cmd.type === 'speak') return { type: cmd.type, agentId: cmd.agentId }
@@ -63,7 +79,7 @@ class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
-async function jsonBody(request: Request): Promise<unknown> {
+async function jsonBody(request: Request, maxBytes = 256 * 1024): Promise<unknown> {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
     throw new HttpError(415, '请发送 application/json 正文')
   }
@@ -75,7 +91,7 @@ async function jsonBody(request: Request): Promise<unknown> {
     const { value, done } = await reader.read()
     if (done) break
     size += value.length
-    if (size > 256 * 1024) {
+    if (size > maxBytes) {
       void reader.cancel()
       throw new HttpError(413, 'JSON 正文过大')
     }
@@ -94,7 +110,7 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
   if (!localViewer(origin)) return json({ error: '请从本地校园查看器访问' }, 403)
   if (origin) {
     headers.set('Access-Control-Allow-Origin', origin)
-    headers.set('Access-Control-Allow-Methods', 'GET, PATCH, PUT, POST, OPTIONS')
+    headers.set('Access-Control-Allow-Methods', 'GET, PATCH, PUT, POST, DELETE, OPTIONS')
     headers.set('Access-Control-Allow-Headers', 'Content-Type')
   }
   const method = request.method
@@ -105,10 +121,38 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
       switch (path) {
         case '/health': return json({ ok: true, ...engine.meta, studentCount: engine.students.length })
         case '/api/world/state': return json(engine.getWorldState())
+        case '/api/recordings': return json({ recordings: engine.recordings.list(), activeRecordingId: engine.recordings.active?.id })
         case '/api/students': return json(engine.getStudents())
         case '/api/relationships': return json(engine.getRelationships())
         case '/api/social': return json(engine.getSocialState())
         case '/api/llm/config': return json(engine.getLlmConfig())
+      }
+    }
+    if (method === 'POST') {
+      switch (path) {
+        case '/api/world/reset':
+          return json(await engine.resetWorld(resetOptions(request.body ? await jsonBody(request) : {})))
+        case '/api/recordings/start': {
+          const { title } = requestObject(request.body ? await jsonBody(request) : {})
+          if (title !== undefined && typeof title !== 'string') throw new Error('录像标题必须为文字')
+          return json(await engine.startRecording(title))
+        }
+        case '/api/recordings/stop': return json(await engine.stopRecording())
+        case '/api/recordings/import': return json(engine.recordings.importRecording(await jsonBody(request, 25 * 1024 * 1024)))
+      }
+    }
+    const recording = /^\/api\/recordings\/([^/]+)$/.exec(path)
+    if (recording) {
+      const id = recording[1]
+      if (method === 'GET') return json(engine.recordings.get(id))
+      if (method === 'PATCH') {
+        const { title } = requestObject(await jsonBody(request))
+        if (typeof title !== 'string' || !title.trim()) throw new Error('请输入录像标题')
+        return json(await engine.renameRecording(id, title))
+      }
+      if (method === 'DELETE') {
+        engine.recordings.delete(id)
+        return json({ ok: true })
       }
     }
     const student = /^\/api\/students\/([^/]+)\/(persona|memory)$/.exec(path)
@@ -129,7 +173,7 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
     }
     return json({ error: '接口不存在' }, 404)
   } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, error.status)
+    if (error instanceof HttpError || error instanceof RecordingError) return json({ error: error.message }, error.status)
     // The config parser and persona validator return field-level, key-free feedback.
     return json({ error: error instanceof Error ? error.message : '请求未完成' }, 400)
   }
@@ -153,7 +197,7 @@ async function startServer() {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT 必须是合法端口号')
   const startTick = process.env.START_TICK === undefined ? undefined : Number(process.env.START_TICK)
   const stateDir = process.env.CAMPUS_STATE_DIR ?? DEFAULT_STATE_DIR
-  const engine = CampusSimulationEngine.start({ startTick, sparse: true, stateDir })
+  const engine = CampusSimulationEngine.start({ startTick, sparse: true, stateDir, recordingsDir: process.env.CAMPUS_RECORDINGS_DIR })
   const stopWatchingCatalog = watchCustomCatalog()
   const http = createServer(async (req, res) => {
     try {
@@ -176,7 +220,7 @@ async function startServer() {
     const unsubscribe = engine.subscribe(send)
     if (firstViewer) {
       firstViewer = false
-      void engine.play().catch(() => send({ type: 'error', message: '校园时钟启动失败' }))
+      void engine.playOnFirstConnection().catch(() => send({ type: 'error', message: '校园时钟启动失败' }))
     }
     socket.on('message', async (data, binary) => {
       try {

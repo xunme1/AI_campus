@@ -92,6 +92,12 @@ export class MemoryStore {
 
   latestDay() { return Math.max(...[...this.students.values()].map(record => record.day)) }
 
+  resetAll(day = 1) {
+    for (const id of this.students.keys()) {
+      this.save(id, { ...emptyDay(day), archivedDays: [], dreamSummaries: [] })
+    }
+  }
+
   /** Explicit restart at a day boundary. Earlier days belong to the same timeline. */
   resetDay(id: string, day: number) {
     const previous = this.student(id)

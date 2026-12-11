@@ -27,3 +27,8 @@ export function feedback(message: string) {
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message : '校园内核未响应'
 }
+
+export function tickTime(tick: number, slotMinutes = 10) {
+  const minutes = tick * slotMinutes
+  return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':')
+}

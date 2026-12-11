@@ -31,13 +31,23 @@
     </header>
     <aside id="guide" class="guide float" aria-labelledby="guide-title">
       <div class="guide-bar">
-        <button id="guide-toggle" class="guide-heading" type="button" aria-expanded="true" aria-controls="guide-body">
+        <label class="guide-heading" for="guide-toggle">
           <svg class="icon"><use href="#i-book"/></svg><span id="guide-title">校园手册</span>
+        </label>
+        <div class="guide-shortcuts">
+          <button id="open-model-settings" type="button" aria-haspopup="dialog" hidden>模型配置</button>
+          <button id="open-recordings" type="button" aria-haspopup="dialog" hidden>录像</button>
+          <button id="open-reset" type="button" aria-haspopup="dialog" hidden>重置</button>
+        </div>
+        <button id="guide-toggle" type="button" aria-expanded="true" aria-controls="guide-body" aria-label="收起校园手册">
           <svg class="icon toggle-chevron"><use href="#i-collapse"/></svg>
         </button>
-        <button id="open-model-settings" type="button" aria-haspopup="dialog" hidden>模型配置</button>
       </div>
       <div id="guide-body">
+        <div id="replay-banner" hidden>
+          <div><strong id="replay-heading"></strong><small>只读 · 拖动时间轴查看此刻的校园</small></div>
+          <button id="exit-replay" type="button">退出回放</button>
+        </div>
         <p id="thinking-banner" role="status" hidden></p>
         <section class="environment" aria-labelledby="environment-label">
           <div class="section-title">
@@ -58,6 +68,7 @@
                 <option value="1">1x</option><option value="2">2x</option><option value="5">5x</option>
               </select>
             </div>
+            <button id="record-toggle" class="record-toggle" type="button" hidden>● 开始录制</button>
           </div>
           <div class="weather-picker" role="group" aria-label="天气">
             <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴</button>
@@ -130,6 +141,49 @@
         </section>
       </div>
     </aside>
+    <dialog id="reset-dialog" class="archive-dialog" aria-labelledby="reset-title">
+      <form id="reset-form" class="handbook-form">
+        <header><h2 id="reset-title">重置世界</h2></header>
+        <p>清空本轮校园的日程、记忆、关系和公告。六位同学将回到宿舍，从第 1 天暂停开始。</p>
+        <label>开始时间<select id="reset-time">
+          <option value="45">07:30（默认）</option><option value="42">07:00（早起）</option><option value="0">00:00（午夜）</option>
+        </select></label>
+        <label class="check-row"><input type="checkbox" id="reset-personas">同时恢复默认人设</label>
+        <label class="check-row"><input type="checkbox" id="reset-record">重置后自动开始新录制</label>
+        <label id="reset-title-row" hidden>新录像标题（可选）<input id="reset-recording-title" maxlength="120"></label>
+        <div id="reset-active" hidden>
+          <p>当前录像将在重置前自动保存。</p>
+          <label class="check-row"><input type="checkbox" id="reset-discard">丢弃当前录像</label>
+        </div>
+        <p class="preserve-note">大模型配置与 API 密钥将完整保留。</p>
+        <p id="reset-feedback" class="dialog-status" role="status"></p>
+        <footer><button type="button" id="cancel-reset" autofocus>取消</button><button id="confirm-reset" type="submit">确认重置</button></footer>
+      </form>
+    </dialog>
+    <dialog id="recordings-dialog" class="archive-dialog" aria-labelledby="recordings-title">
+      <header><h2 id="recordings-title">录像与回放</h2><button id="close-recordings" type="button">关闭</button></header>
+      <form id="record-form" class="handbook-form">
+        <label for="recording-title">录像标题（可选）</label>
+        <div class="record-fields"><input id="recording-title" maxlength="120"><button id="library-record-toggle" class="record-toggle" type="submit">● 开始录制</button></div>
+      </form>
+      <div class="library-heading"><h3>已保存的录像</h3><button id="import-recording" type="button">导入录像 (.json)</button></div>
+      <input type="file" id="recording-file" accept=".json,application/json" hidden>
+      <p id="library-feedback" class="dialog-status" role="status"></p>
+      <ul id="recordings-list"></ul>
+    </dialog>
+    <section id="replay-dock" class="float" aria-label="录像播放控制" hidden>
+      <div class="dock-time"><strong id="replay-time"></strong><output id="replay-position" for="replay-slider"></output></div>
+      <input id="replay-slider" type="range" min="0" step="1" value="0" aria-label="回放时间轴">
+      <div class="dock-controls">
+        <button id="replay-play" type="button" aria-label="播放回放">▶</button>
+        <button id="replay-prev" type="button" title="上一帧 (-10分)">上一帧 <small>−10分</small></button>
+        <button id="replay-next" type="button" title="下一帧 (+10分)">下一帧 <small>+10分</small></button>
+        <div class="dock-speeds" role="group" aria-label="回放速度">
+          <button type="button" data-replay-speed="1">1x</button><button type="button" data-replay-speed="2">2x</button><button type="button" data-replay-speed="5">5x</button><button type="button" data-replay-speed="10">10x</button>
+        </div>
+      </div>
+      <div id="replay-markers" role="group" aria-label="精彩时刻" hidden></div>
+    </section>
     <dialog id="model-dialog" aria-labelledby="model-dialog-title">
       <form id="model-form" class="handbook-form">
         <header><h2 id="model-dialog-title">模型配置</h2><button type="button" id="close-model-dialog" aria-label="关闭模型配置">关闭</button></header>

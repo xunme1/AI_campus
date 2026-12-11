@@ -11,6 +11,7 @@ interface DreamInput {
   relationships: RelationshipStore
   client?: Pick<OpenAiCompatibleClient, 'complete'>
   advanceDay?: boolean
+  signal?: AbortSignal
 }
 
 interface SocialImpression {
@@ -89,7 +90,8 @@ function parseReflection(raw: unknown, baseline: Reflection): Reflection {
     unresolvedWishes: raw.unresolvedWishes, relationshipUpdates: [...peers.values()] }
 }
 
-export async function dream_consolidate({ persona, day, memory, relationships, client, advanceDay = true }: DreamInput): Promise<DreamSummary> {
+export async function dream_consolidate({ persona, day, memory, relationships, client, advanceDay = true, signal }: DreamInput): Promise<DreamSummary> {
+  signal?.throwIfAborted()
   const current = memory.active(persona.id)
   const previous = current.dreamSummaries.find(dream => dream.nightOfDay === day)
   if (previous) {
@@ -104,12 +106,13 @@ export async function dream_consolidate({ persona, day, memory, relationships, c
   if (client) {
     try {
       const messages = buildDreamPrompts({ persona, day, memory: active, relationships: peers })
-      const reply = await client.complete(persona.id, { messages })
+      const reply = await client.complete(persona.id, { messages }, signal)
       reflection = parseReflection(reply.json, reflection)
     } catch {
       // Offline, timed-out and malformed replies all use the same observed experiences.
     }
   }
+  signal?.throwIfAborted()
   for (const update of reflection.relationshipUpdates) {
     const interactions = active.dialogueMemories.filter(d => d.peerIds.includes(update.peerId))
     const credited = interactions.every(d => peers[update.peerId].history.some(h => h.source === 'social' && h.dayId === d.id))

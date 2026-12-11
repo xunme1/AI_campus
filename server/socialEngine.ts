@@ -16,6 +16,7 @@ import { SocialStore, type ActiveChatSession, type ChatLine, type SocialAppointm
 type Student = StudentKernelSnapshot
 export interface SocialHost {
   students(): Student[]
+  runSignal(): AbortSignal
   meta: WorldMeta
   topology: CampusTopology
   weather(): CampusWeather
@@ -65,6 +66,8 @@ export class SocialEngine {
   constructor(private readonly host: SocialHost, readonly store: SocialStore, private readonly memory: MemoryStore,
     private readonly relationships: RelationshipStore, private readonly client: OpenAiCompatibleClient,
     private readonly rng: () => number = Math.random) {}
+
+  reset() { this.displayed.clear() }
 
   private student(id: string) {
     return this.host.students().find(person => person.id === id)!
@@ -124,6 +127,7 @@ export class SocialEngine {
 
   async scan() {
     for (const candidate of this.pairs()) {
+      this.host.runSignal().throwIfAborted()
       const pair = this.pair(candidate.a, candidate.b)
       if (!pair) continue
       const { familiarity, affinity } = this.relationships.getRelationships(pair.a.id)[pair.b.id]
@@ -164,17 +168,20 @@ export class SocialEngine {
   }
 
   private async decide(s: Student, prompt: string, tools: OpenAIFunctionTool[], fallback: Decision): Promise<Decision> {
+    const signal = this.host.runSignal()
+    signal.throwIfAborted()
     if (!s.persona || !this.client.config.resolve(s.id)) return fallback
     try {
       const answer = await this.client.complete(s.id, { messages: [
         { role: 'system', content: buildStudentSystemPrompt(s.persona) }, { role: 'user', content: prompt },
-      ], tools })
+      ], tools }, signal)
+      signal.throwIfAborted()
       const json = record(answer.json) ? answer.json : undefined
       const call = answer.calls[0] ?? { name: json?.name ?? json?.tool, args: json?.arguments ?? json?.args }
       if (typeof call.name === 'string' && tools.some(t => t.function.name === call.name) && record(call.args)) {
         return { name: call.name, args: call.args }
       }
-    } catch { /* An unavailable provider uses this speaker's local response. */ }
+    } catch { signal.throwIfAborted() }
     return fallback
   }
 
@@ -188,6 +195,7 @@ export class SocialEngine {
       await this.decide(a, buildEncounterDecisionPrompt(prompt, maxSlots * 2), ENCOUNTER_TOOLS,
         prompt.relationship.affinity < -40 ? { name: 'pass_by', args: { reason: '今天还是各忙各的吧。' } } :
           { name: 'start_chat', args: { openingLine: hello, maxRounds: maxSlots * 2 } })
+    this.host.runSignal().throwIfAborted()
     if (offer.name === 'pass_by') {
       this.store.setCooldown(a.id, b.id, day, tick + 2)
       return { ok: true, status: 'passed', message: `${a.name}这次没有搭话：${casual(offer.args.reason, '我先去忙自己的事吧。')}`, ...ids }
@@ -197,6 +205,7 @@ export class SocialEngine {
     const answer = await this.decide(b, buildChatAcceptPrompt(replyPrompt, opening), CHAT_ACCEPT_TOOLS,
       replyPrompt.relationship.affinity < -30 ? { name: 'decline_chat', args: { reply: '我得先走了，下次再聊吧。' } }
         : { name: 'accept_chat', args: { reply: '挺巧的呀，我刚好有空。' } })
+    this.host.runSignal().throwIfAborted()
     const reply = casual(answer.args.reply, answer.name === 'decline_chat' ? '我得先走了，下次再聊吧。' : '挺巧的呀，我刚好有空。')
     if (answer.name === 'decline_chat') {
       this.host.say(b, reply)
@@ -214,6 +223,7 @@ export class SocialEngine {
     this.append(chat, b, reply, 0, tick)
     this.host.beginChat(chat)
     await this.prepareSlot(chat, tick)
+    this.host.runSignal().throwIfAborted()
     this.playback(0)
     return { ok: true, status: 'started', message: `${a.name}和${b.name}聊起来了。`, ...ids, chatId: chat.id }
   }
@@ -285,6 +295,7 @@ export class SocialEngine {
       title, this.place(locale)!.name, startTick, durationSlots, pitch), APPOINTMENT_RESPONSE_TOOLS,
       { name: 'respond_appointment', args: { accept: localAccept,
         reply: localAccept ? '好呀，那就说好啦，到时候见。' : '今天想自己歇一会儿，下次再约吧。' } })
+    this.host.runSignal().throwIfAborted()
     const accepted = answer.args.accept === true
     this.append(chat, peer, casual(answer.args.reply, accepted ? '好呀，那就说好啦，到时候见。' : '今天可能抽不开身，下次吧。'), round, tick)
     if (!accepted) return
@@ -309,6 +320,7 @@ export class SocialEngine {
         const invitation = round === 2 && s === a && !chat.appointmentIds.length
           ? this.localInvitation(chat, s, peer) : undefined
         const decision = await this.decide(s, prompt, CHAT_TURN_TOOLS, invitation ?? { name: 'reply_chat', args: { text: defaultText } })
+        this.host.runSignal().throwIfAborted()
         if (decision.name === 'end_chat') {
           this.append(chat, s, casual(decision.args.closingLine, '那我先走啦，改天再聊。'), round, tick)
           chat.endReason = '道别'
@@ -318,6 +330,7 @@ export class SocialEngine {
           const proposal = this.validateInvitation(chat, s, peer, decision.args)
           if (proposal) {
             await this.propose(chat, s, peer, proposal, round, tick)
+            this.host.runSignal().throwIfAborted()
             break // The peer's immediate answer is their reply in this round.
           }
           this.append(chat, s, '这次时间好像凑不上，下次再约吧。', round, tick)
@@ -348,6 +361,7 @@ export class SocialEngine {
         this.displayed.delete(chat.id)
       } else {
         await this.prepareSlot(chat, endTick)
+        this.host.runSignal().throwIfAborted()
       }
     }
     this.playback(0)

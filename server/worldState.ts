@@ -104,6 +104,14 @@ export class WorldStateStore {
 
   private persist() { writeState(this.stateDir, 'world.json', { day: this.day, ...this.world, attendance: Object.fromEntries(this.attendance) }) }
 
+  reset() {
+    this.day = 1
+    this.world.bulletinBoards = seededBoards()
+    this.world.dailyMenu = menuCycle[0]
+    this.attendance.clear()
+    this.persist()
+  }
+
   private setDay(day: number) {
     if (this.day === day) return
     this.day = day

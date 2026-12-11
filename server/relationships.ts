@@ -30,15 +30,19 @@ function score(value: number, min: number) {
 
 const classmateMemo = (peer: StudentPersona) => `${peer.name}，${peer.major}专业，开学通识课上认过脸。`
 
+function classmates(personas: readonly StudentPersona[], saved?: RelationshipMatrix): RelationshipMatrix {
+  return Object.fromEntries(personas.map(person => [person.id,
+    Object.fromEntries(personas.filter(peer => peer.id !== person.id).map(peer => [peer.id, saved?.[person.id]?.[peer.id] ?? {
+      targetId: peer.id, targetName: peer.name, familiarity: 8, affinity: 0, tag: '同学',
+      memo: classmateMemo(peer), lastUpdatedDay: 1, history: [],
+    }]))]))
+}
+
 export class RelationshipStore {
   private relationships: RelationshipMatrix
   constructor(personas: readonly StudentPersona[], private readonly stateDir: string | null = DEFAULT_STATE_DIR) {
     const saved = readState<RelationshipMatrix>(stateDir, 'relationships.json')
-    this.relationships = Object.fromEntries(personas.map(person => [person.id,
-      Object.fromEntries(personas.filter(p => p.id !== person.id).map(peer => [peer.id, saved?.[person.id]?.[peer.id] ?? {
-        targetId: peer.id, targetName: peer.name, familiarity: 8, affinity: 0, tag: '同学',
-        memo: classmateMemo(peer), lastUpdatedDay: 1, history: [],
-      }]))]))
+    this.relationships = classmates(personas, saved)
     if (!saved) writeState(stateDir, 'relationships.json', this.relationships)
   }
 
@@ -48,6 +52,12 @@ export class RelationshipStore {
   }
 
   all() { return structuredClone(this.relationships) }
+
+  reset(personas: readonly StudentPersona[]) {
+    const next = classmates(personas)
+    writeState(this.stateDir, 'relationships.json', next)
+    this.relationships = next
+  }
 
   refreshPersona(persona: StudentPersona) {
     const next = this.all()

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { CampusRoutes, type CampusTopology, type Point } from '../src/campusRoutes'
+import { randomUUID } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import { CampusRoutes, walkProgress, type CampusTopology, type Point } from '../src/campusRoutes'
 import { campusEventRegistry, type EventRuntimeContext } from '../src/events'
 import type { CampusWeather, StudentFrame } from '../src/shared/protocol'
 import { settleStudents } from '../src/shared/studentPlaces'
@@ -7,8 +9,9 @@ import { campusStudents } from '../src/shared/students'
 import {
   BASE_MS_PER_TICK, SLOT_MINUTES, TICKS_PER_DAY,
   type ClientToServerMsg, type KernelWorldFrame, type PlannerPort, type ScheduleStep,
-  type ServerToClientMsg, type StudentKernelSnapshot, type WorldMeta, type PlannerContext,
+  type ServerToClientMsg, type StudentKernelSnapshot, type WorldMeta, type PlannerContext, type WorldResetOptions,
 } from '../src/shared/simContracts'
+import type { RecordedTickFrame } from '../src/shared/recordingContracts'
 import { MockPlanner, planFallbackSegment } from './mockPlanner'
 import { runValidationBarrier } from './validator'
 import { endLocale, ScheduleTools } from './scheduleTools'
@@ -17,13 +20,14 @@ import { SocialStore, type ActiveChatSession, type SocialAppointment, type Socia
 import { LlmPlanner, type SparsePlannerPort } from './llm/planner'
 import type { PlanningInput } from './llm/prompts'
 import { LlmConfigStore } from './llm/config'
-import { OpenAiCompatibleClient } from './llm/client'
+import { OpenAiCompatibleClient, withAbort } from './llm/client'
 import { MemoryStore, type DialogueMemory } from './memoryStore'
 import { PersonaStore } from './personas'
 import { RelationshipStore } from './relationships'
 import { WorldStateStore } from './worldState'
 import { dream_consolidate } from './dream'
-import { readState, writeState } from './stateFiles'
+import { DEFAULT_STATE_DIR, readState, writeState } from './stateFiles'
+import { DEFAULT_RECORDINGS_DIR, RecordingStore } from './recordingStore'
 
 export interface EngineOptions {
   rng?: () => number
@@ -32,6 +36,7 @@ export interface EngineOptions {
   planner?: PlannerPort | SparsePlannerPort
   sparse?: boolean
   stateDir?: string | null
+  recordingsDir?: string | null
   fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
   topology?: CampusTopology
@@ -47,7 +52,13 @@ interface Checkpoint {
   awaitingWake: string[]
   social?: SocialSnapshot
   pending?: 'midnight' | { decisions: string[]; fraction: number; destination?: string }
+  waitingForFirstPlay?: boolean
+  running?: boolean
+  pendingRecording?: RecordingIntent
 }
+
+interface RecordingIntent { id: string; title?: string }
+interface ResetIntent { resetTick: number; resetPersonas: boolean; recording?: RecordingIntent }
 
 async function mapConcurrent<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>) {
   const results: R[] = []
@@ -58,7 +69,9 @@ async function mapConcurrent<T, R>(items: T[], limit: number, work: (item: T) =>
       results[index] = await work(items[index])
     }
   }
-  await Promise.all(Array.from({ length: Math.min(items.length, limit) }, worker))
+  // Drain every worker before the command queue hands its stores to a new run.
+  const workers = await Promise.allSettled(Array.from({ length: Math.min(items.length, limit) }, worker))
+  for (const worker of workers) if (worker.status === 'rejected') throw worker.reason
   return results
 }
 
@@ -96,6 +109,7 @@ export class CampusSimulationEngine {
   readonly memory: MemoryStore
   readonly relationships: RelationshipStore
   readonly social: SocialStore
+  readonly recordings: RecordingStore
   private readonly encounters: SocialEngine
   private socialFraction?: number
   private readonly personas: PersonaStore
@@ -115,6 +129,11 @@ export class CampusSimulationEngine {
   private frameSequence = 0
   private bubbleSequence = 0
   private lastCommittedFrame?: KernelWorldFrame
+  private runEpoch = 0
+  private runController = new AbortController()
+  private needsFirstPlan = false
+
+  get waitingForFirstPlay() { return this.needsFirstPlan || this.runController.signal.aborted }
 
   static async create(options: EngineOptions = {}) {
     const engine = CampusSimulationEngine.start(options)
@@ -125,8 +144,9 @@ export class CampusSimulationEngine {
   /** The server can accept subscriptions while the first students are considering their day. */
   static start(options: EngineOptions = {}) {
     const engine = new CampusSimulationEngine(options)
-    engine.initialization = engine.enqueue(async () => {
-      if (!(engine.sparsePlanner && await engine.restore())) {
+    engine.initialization = engine.enqueueVoid(async () => {
+      if (!await engine.restore()) {
+        engine.runController.signal.throwIfAborted()
         if (engine.sparsePlanner) await engine.beginSparseDay(engine.initialTick, engine.memory.latestDay(), true)
         else await engine.plan(engine.students, engine.initialTick, 1)
         await engine.scanEncounters()
@@ -153,6 +173,11 @@ export class CampusSimulationEngine {
     this.relationships = new RelationshipStore(this.personas.all(), this.stateDir)
     this.config = options.planner instanceof LlmPlanner ? options.planner.client.config :
       new LlmConfigStore({ stateDir: this.stateDir, env: options.env })
+    let recordingsDir = options.recordingsDir
+    if (recordingsDir === undefined && this.stateDir !== null) {
+      recordingsDir = resolve(this.stateDir) === resolve(DEFAULT_STATE_DIR) ? DEFAULT_RECORDINGS_DIR : join(this.stateDir, 'recordings')
+    }
+    this.recordings = new RecordingStore(recordingsDir ?? null, this.topology.map_hash, () => this.config.secretValues())
     this.client = options.planner instanceof LlmPlanner ? options.planner.client :
       new OpenAiCompatibleClient(this.config, { fetchImpl: options.fetchImpl })
     this.planner = options.planner && 'planDay' in options.planner ? options.planner : new MockPlanner()
@@ -163,7 +188,8 @@ export class CampusSimulationEngine {
     this.students = this.freshStudents()
     this.social = new SocialStore(this.stateDir)
     this.encounters = new SocialEngine({
-      students: () => this.students, topology: this.topology, meta: this.meta, weather: () => this.weather,
+      students: () => this.students, runSignal: () => this.runController.signal,
+      topology: this.topology, meta: this.meta, weather: () => this.weather,
       position: s => this.positionOf(s, this.clockFraction()), trip: s => this.remainingTrip(s, this.clockFraction()),
       say: (s, text) => this.say(s, text), beginChat: chat => this.beginChat(chat), endChat: chat => this.endChat(chat),
       addAppointment: a => this.addAppointment(a), removeAppointment: (a, reason) => this.removeAppointment(a, reason),
@@ -176,23 +202,44 @@ export class CampusSimulationEngine {
       schedule: [], activeStepIndex: 0, actionHistory: [], validationAttempts: 0, lastValidationErrors: [] }))
   }
 
-  private enqueue<T>(task: () => Promise<T> | T) {
+  private serialize<T>(task: () => Promise<T> | T) {
     const next = this.pending.then(task)
     this.pending = next.then(() => {}, () => {})
     return next
   }
 
-  private checkpoint(pending?: Checkpoint['pending']) {
-    if (!this.stateDir || !this.sparsePlanner || (!pending && this.meta.barrierStatus !== 'ready')) return
+  private enqueue<T>(task: () => Promise<T> | T) {
+    const epoch = this.runEpoch
+    return this.serialize(() => {
+      if (epoch !== this.runEpoch) throw new DOMException('世界已重置', 'AbortError')
+      this.runController.signal.throwIfAborted()
+      return task()
+    })
+  }
+
+  private enqueueVoid(task: () => Promise<void> | void) {
+    const epoch = this.runEpoch
+    return this.enqueue(task).catch(error => {
+      if (epoch === this.runEpoch || !(error instanceof DOMException && error.name === 'AbortError')) throw error
+    })
+  }
+
+  private checkpoint(pending?: Checkpoint['pending'], pendingRecording?: RecordingIntent) {
+    if (!this.stateDir || this.runController.signal.aborted || (!pending && this.meta.barrierStatus !== 'ready')) return
     const data: Checkpoint = { mapHash: this.topology.map_hash, day: this.meta.day, tick: this.meta.tickInDay,
       weather: this.weather, students: this.students, awaitingWake: [...this.awaitingWake], social: this.social.snapshot(), pending,
+      waitingForFirstPlay: this.needsFirstPlan, running: this.meta.running, pendingRecording,
       walks: [...this.walks].map(([id, { legs: _legs, ...walk }]) => [id, walk]) }
     writeState(this.stateDir, 'clock.json', data)
   }
 
   private async restore() {
-    const data = readState<Checkpoint>(this.stateDir, 'clock.json')
+    const data = readState<Checkpoint | ResetIntent>(this.stateDir, 'clock.json')
     if (!data) return false
+    if ('resetTick' in data) {
+      this.clearWorld(data)
+      return true
+    }
     if (data.mapHash !== this.topology.map_hash) throw new Error('校园存档与当前地图版本不一致')
     // Social and student files can be individually ahead after an interrupted write. Replay the committed clock boundary.
     if (data.social) this.social.restore(data.social)
@@ -207,6 +254,12 @@ export class CampusSimulationEngine {
     for (const student of this.students) {
       this.refreshMetadata(student)
       this.bubbleSequence = Math.max(this.bubbleSequence, student.thought?.sequence ?? 0)
+    }
+    if (data.waitingForFirstPlay) {
+      this.needsFirstPlan = true
+      this.meta.barrierSummary = '校园已重置，等待开始'
+      if (data.pendingRecording) this.finishResetRecording(data.pendingRecording)
+      return true
     }
     if (data.pending === 'midnight') await this.finishNight()
     else {
@@ -238,6 +291,61 @@ export class CampusSimulationEngine {
   }
   getStudentMemory(id: string) { return { ...this.memory.active(id), relationships: this.relationships.getRelationships(id) } }
   getLlmConfig() { return this.config.getPublic() }
+
+  private modelsUsed() {
+    return Object.fromEntries(this.students.map(({ id }) => {
+      const provider = this.config.resolve(id)
+      return [id, provider ? provider.name + ' · ' + provider.model : '本地确定性规划']
+    }))
+  }
+
+  private recordingFrame(fraction = this.clockFraction()): RecordedTickFrame {
+    const { day, tickInDay } = this.meta
+    const chats = this.social.activeChatsFor(day)
+    return {
+      index: this.recordings.active?.frameCount ?? 0, day, tickInDay, weather: this.weather,
+      ...(fraction > 0 ? { slotFraction: Math.min(fraction, 1) } : {}),
+      students: this.students.map(s => ({ ...s, ...this.positionOf(s, fraction) })),
+      walks: [...this.walks].map(([studentId, { legs: _legs, ...walk }]) => ({ studentId, ...walk })),
+      appointments: this.social.appointmentsForDay(day),
+      activeChats: chats.map(({ id, initiatorId, responderId, locale, day, startTick, maxRounds, maxSlots, roundsCompleted }) =>
+        ({ id, initiatorId, responderId, locale, day, startTick, maxRounds, maxSlots, roundsCompleted })),
+      chatLinesInSlot: chats.flatMap(chat => chat.lines.filter(line => line.tick === tickInDay)
+        .map(({ speakerId, speakerName, text, round }) => ({ chatId: chat.id, speakerId, speakerName, text, round }))),
+      memories: Object.fromEntries(this.students.map(s => [s.id, this.getStudentMemory(s.id)])),
+      relationships: this.getRelationships(), bulletinBoards: this.getWorldState().bulletinBoards,
+    }
+  }
+
+  private captureRecording(fraction?: number) {
+    if (this.recordings.active && !this.runController.signal.aborted) {
+      this.recordings.capture(this.recordingFrame(fraction), this.modelsUsed())
+    }
+  }
+
+  startRecording(title?: string) {
+    return this.enqueue(() => {
+      const recording = this.recordings.start(title, this.modelsUsed(), this.recordingFrame())
+      this.publishSnapshot()
+      return recording
+    })
+  }
+
+  stopRecording() {
+    return this.enqueue(() => {
+      const recording = this.recordings.stop()
+      this.publishSnapshot()
+      return recording
+    })
+  }
+
+  renameRecording(id: string, title: string) {
+    return this.enqueue(() => {
+      const recording = this.recordings.rename(id, title)
+      if (id === this.recordings.active?.id) this.publishSnapshot()
+      return recording
+    })
+  }
 
   updatePersona(id: string, patch: unknown) {
     return this.enqueue(async () => {
@@ -282,6 +390,7 @@ export class CampusSimulationEngine {
   recordDialogue(id: string, record: Omit<DialogueMemory, 'id'>) {
     return this.enqueue(() => {
       const entry = this.memory.recordDialogue(id, record)
+      this.captureRecording()
       this.publishSnapshot()
       return entry
     })
@@ -314,6 +423,7 @@ export class CampusSimulationEngine {
   }
 
   private async beginSparseDay(tick: number, day: number, initial: boolean) {
+    this.runController.signal.throwIfAborted()
     Object.assign(this.meta, { day, tickInDay: tick })
     this.world.snapshot(day)
     this.walks.clear()
@@ -330,6 +440,7 @@ export class CampusSimulationEngine {
   }
 
   private thinking(agents: StudentKernelSnapshot[], summary: string) {
+    this.runController.signal.throwIfAborted()
     this.meta.barrierStatus = 'planning'
     this.meta.barrierSummary = summary
     this.meta.thinkingAgentIds = agents.map(s => s.id)
@@ -345,7 +456,8 @@ export class CampusSimulationEngine {
 
   private dreamFor(student: StudentKernelSnapshot, day: number, advanceDay: boolean) {
     return dream_consolidate({ persona: this.personas.get(student.id), day,
-      memory: this.memory, relationships: this.relationships, client: this.client.config.resolve(student.id) ? this.client : undefined, advanceDay })
+      memory: this.memory, relationships: this.relationships, client: this.client.config.resolve(student.id) ? this.client : undefined,
+      advanceDay, signal: this.runController.signal })
   }
 
   private async finishNight() {
@@ -362,19 +474,26 @@ export class CampusSimulationEngine {
   }
 
   runNightlyDreams() {
-    return this.enqueue(async () => {
+    return this.enqueueVoid(async () => {
       const fraction = this.clockFraction()
       this.anchorAt(fraction)
-      try { await this.dreams(this.students, false) }
+      try {
+        await this.dreams(this.students, false)
+        this.captureRecording(fraction)
+      }
       finally {
-        Object.assign(this.meta, { barrierStatus: 'ready', barrierSummary: '梦境整理完毕', thinkingAgentIds: [] })
-        this.anchorAt(fraction)
-        this.publishSnapshot()
+        if (!this.runController.signal.aborted) {
+          Object.assign(this.meta, { barrierStatus: 'ready', barrierSummary: '梦境整理完毕', thinkingAgentIds: [] })
+          this.anchorAt(fraction)
+          this.publishSnapshot()
+        }
       }
     })
   }
 
   private async decide(student: StudentKernelSnapshot, requestedDestination?: string) {
+    const signal = this.runController.signal
+    signal.throwIfAborted()
     const ctx = this.plannerContext(student, requestedDestination)
     const draft = new ScheduleTools(ctx, student.schedule)
     const input: PlanningInput = { ...ctx, persona: this.personas.get(student.id), schedule: draft.schedule,
@@ -385,10 +504,11 @@ export class CampusSimulationEngine {
     if (this.sparsePlanner && ctx.currTick < 135 && !requestedDestination) {
       try {
         const decide = this.awaitingWake.has(student.id) ? 'planWakeUp' : 'planGap'
-        const result = await this.sparsePlanner[decide](input, draft.execute)
+        const result = await withAbort(signal, () => this.sparsePlanner![decide](input, draft.execute, signal))
         attempts = result.attempts
         errors = result.errors
       } catch {
+        signal.throwIfAborted()
         errors = ['规划器暂时不可用，已采用本地安排。']
       }
     }
@@ -406,6 +526,8 @@ export class CampusSimulationEngine {
 
   /** The clock stays at this decision boundary until every student's private draft is ready. */
   private async activateSparse(candidates = this.students, fraction = 0, requestedDestination?: string) {
+    const signal = this.runController.signal
+    signal.throwIfAborted()
     this.anchorAt(fraction)
     const tick = this.meta.tickInDay
     const needsPlan = candidates.filter(student =>
@@ -414,6 +536,7 @@ export class CampusSimulationEngine {
     if (needsPlan.length) {
       this.thinking(needsPlan, needsPlan.map(s => s.name).join('、') + '正在思考接下来的安排…')
       const decisions = await mapConcurrent(needsPlan, this.config.maxConcurrency, student => this.decide(student, requestedDestination))
+      signal.throwIfAborted()
       for (const { student, draft, attempts, errors } of decisions) {
         this.awaitingWake.delete(student.id)
         this.commitEdits(student, draft)
@@ -438,6 +561,7 @@ export class CampusSimulationEngine {
         for (const day of this.memory.pendingDreamDays(student.id)) await this.dreamFor(student, day, false)
       })
     }
+    signal.throwIfAborted()
     Object.assign(this.meta, { barrierStatus: 'ready', thinkingAgentIds: [], barrierSummary: '日程已就绪' })
     for (const student of candidates) {
       student.activeStepIndex = student.schedule.findIndex(step => step.startTick <= tick && tick < step.endTick)
@@ -500,6 +624,8 @@ export class CampusSimulationEngine {
 
   private async plan(agents: StudentKernelSnapshot[], tick: number, day: number,
       replan?: { fraction: number; requestedDestination?: string }) {
+    const signal = this.runController.signal
+    signal.throwIfAborted()
     const fraction = replan?.fraction ?? 0
     this.anchorAt(fraction)
     this.meta.barrierStatus = 'planning'
@@ -508,9 +634,10 @@ export class CampusSimulationEngine {
     // Stage tomorrow's clock separately. Observers stay at 23:50 until all proposals pass.
     const meta = { ...this.meta, day, tickInDay: tick }
     const worldStudents = replan ? this.students : agents
-    await runValidationBarrier({ meta, students: worldStudents, topology: this.topology,
+    await withAbort(signal, () => runValidationBarrier({ signal, meta, students: worldStudents, topology: this.topology,
       weather: this.weather, replan: Boolean(replan), requestedDestination: replan?.requestedDestination },
-      agents.map(student => student.id), this.planner)
+      agents.map(student => student.id), this.planner))
+    signal.throwIfAborted()
     if (!replan) {
       this.students = worldStudents
       this.walks.clear()
@@ -745,16 +872,7 @@ export class CampusSimulationEngine {
   }
 
   private walkRatio(walk: Walk, fraction: number) {
-    const time = this.meta.tickInDay + fraction
-    const firstBoundary = Math.min(walk.endTick, Math.floor(walk.startTime) + 1)
-    // A walk requested mid-slot starts at the student's actual position. Reach the first
-    // slot marker at the next clock boundary so a second interruption charges exactly the
-    // remaining whole slots, even on a journey scheduled to arrive at midnight.
-    const ratioAt = (tick: number) => 1 - (walk.endTick - tick) / walk.totalSlots
-    if (time >= firstBoundary) return Math.min(1, ratioAt(time))
-    const span = firstBoundary - walk.startTime
-    const phase = span <= 0 ? 1 : Math.max(0, (time - walk.startTime) / span)
-    return walk.startRatio + (ratioAt(firstBoundary) - walk.startRatio) * phase
+    return walkProgress(walk, this.meta.tickInDay + fraction)
   }
 
   private positionOf(student: StudentKernelSnapshot, fraction: number): Pick<StudentFrame, 'locale' | 'position'> {
@@ -795,6 +913,9 @@ export class CampusSimulationEngine {
   }
 
   private async advanceOneTick() {
+    this.runController.signal.throwIfAborted()
+    if (this.needsFirstPlan) await this.prepareFirstPlan()
+    this.runController.signal.throwIfAborted()
     const endTick = this.meta.tickInDay + 1
     const midnight = endTick === TICKS_PER_DAY
     if (midnight) this.lastCommittedFrame = this.snapshot()
@@ -811,6 +932,7 @@ export class CampusSimulationEngine {
     let activated: SocialAppointment[]
     try {
       await this.encounters.advanceChats(endTick)
+      this.runController.signal.throwIfAborted()
       activated = this.encounters.updateAppointments(endTick)
     } finally {
       this.socialFraction = undefined
@@ -818,6 +940,9 @@ export class CampusSimulationEngine {
     if (midnight) {
       this.meta.tickInDay = TICKS_PER_DAY - 1
       for (const student of this.students) this.syncMemory(student)
+      // Midnight clears today's ledger. Keep final transcripts and appointments
+      // in a closing keyframe before the students consolidate their dreams.
+      this.captureRecording(1)
       this.checkpoint('midnight')
       await this.finishNight()
     } else {
@@ -835,16 +960,20 @@ export class CampusSimulationEngine {
       await this.scanEncounters()
     }
     this.checkpoint()
+    this.captureRecording(0)
     this.publishSnapshot()
   }
 
-  stepTick() { return this.enqueue(() => this.advanceOneTick()) }
+  stepTick() { return this.enqueueVoid(() => this.advanceOneTick()) }
 
   private async scanEncounters() {
+    this.runController.signal.throwIfAborted()
     this.socialFraction = 0
     try {
       await this.startScheduledChats()
+      this.runController.signal.throwIfAborted()
       await this.encounters.scan()
+      this.runController.signal.throwIfAborted()
       this.encounters.playback(0)
     } finally {
       this.socialFraction = undefined
@@ -854,10 +983,12 @@ export class CampusSimulationEngine {
 
   private async startScheduledChats() {
     for (const student of this.students) {
+      this.runController.signal.throwIfAborted()
       const step = student.schedule[student.activeStepIndex]
       if (student.chatPartnerId || step?.eventId !== 'initiate_chat' || step.startTick !== this.meta.tickInDay) continue
       const result = await this.encounters.trigger(student.id, String(step.args.target_id), {
         openingLine: String(step.args.opening_line), maxRounds: 2 * Math.min(step.slots, Number(step.args.max_slots)) })
+      this.runController.signal.throwIfAborted()
       if (!student.chatPartnerId) {
         this.memory.cancelStep(student.id, this.meta.day, step, result.message)
         student.schedule.splice(student.activeStepIndex, 1)
@@ -867,20 +998,30 @@ export class CampusSimulationEngine {
   }
 
   triggerEncounter(initiatorId?: string, responderId?: string) {
+    const epoch = this.runEpoch
     return this.enqueue(async () => {
+      if (this.needsFirstPlan) return { ok: false, status: 'unavailable' as const, message: '请先开始校园时钟，生成今日日程。' }
       if (this.clockFraction() >= 1) await this.advanceOneTick()
+      this.runController.signal.throwIfAborted()
       const fraction = this.clockFraction()
       this.socialFraction = fraction
       try {
         const result = await this.encounters.trigger(initiatorId, responderId)
+        this.runController.signal.throwIfAborted()
         this.encounters.playback(fraction)
         this.checkpoint()
+        if (result.status !== 'unavailable') this.captureRecording(fraction)
         this.publishSnapshot()
         return result
       } finally {
         this.socialFraction = undefined
         this.anchorAt(fraction)
       }
+    }).catch(error => {
+      if (epoch !== this.runEpoch && error instanceof DOMException && error.name === 'AbortError') {
+        return { ok: false, status: 'unavailable' as const, message: '校园时钟已重置，本次偶遇已结束。' }
+      }
+      throw error
     })
   }
 
@@ -891,10 +1032,12 @@ export class CampusSimulationEngine {
   }
 
   private async interrupt(id: string, reason: string, destination?: string) {
+    if (this.needsFirstPlan) throw new Error('请先开始校园时钟，生成今日日程。')
     let fraction = this.clockFraction()
     if (fraction >= 1) {
       // A command can arrive after the slot deadline but before the next animation callback.
       await this.advanceOneTick()
+      this.runController.signal.throwIfAborted()
       fraction = 0
     }
     const student = this.findStudent(id)
@@ -929,13 +1072,14 @@ export class CampusSimulationEngine {
       this.walks.delete(id)
       await this.activateSparse([student], fraction, destination)
     } else await this.plan([student], this.meta.tickInDay, this.meta.day, { fraction, requestedDestination: destination })
+    this.runController.signal.throwIfAborted()
     this.say(student, interrupted ? `刚才${reason}，日程排好了，继续去${this.localeName(interrupted.targetLocale)}。`
       : `刚才${reason}，接下来的日程已经排好了。`)
     this.checkpoint()
     this.publishSnapshot()
   }
 
-  interruptAgent(agentId: string, reason = '临时有事') { return this.enqueue(() => this.interrupt(agentId, reason)) }
+  interruptAgent(agentId: string, reason = '临时有事') { return this.enqueueVoid(() => this.interrupt(agentId, reason)) }
 
   private frame(students: StudentFrame[]) {
     return { tick: ++this.frameSequence, minutes: this.meta.tickInDay * SLOT_MINUTES, weather: this.weather, students }
@@ -949,14 +1093,19 @@ export class CampusSimulationEngine {
   }
 
   private publish(message: ServerToClientMsg) {
+    if (this.runController.signal.aborted) return
     for (const listener of this.listeners) listener(message)
   }
 
-  private publishSnapshot() {
+  private publishSnapshot(snap = false) {
+    if (this.runController.signal.aborted) return
+    const recording = this.recordings.active
+    this.meta.recording = recording ? { active: true, id: recording.id, title: recording.title,
+      frameCount: recording.frameCount, markerCount: recording.markerCount } : { active: false, frameCount: 0, markerCount: 0 }
     this.meta.appointments = this.social.appointmentsForDay(this.meta.day)
     this.meta.activeChats = this.social.activeChatsFor(this.meta.day).map(({ id, initiatorId, responderId, locale, day, startTick, maxSlots, maxRounds, roundsCompleted }) =>
       ({ id, initiatorId, responderId, locale, day, startTick, maxSlots, maxRounds, roundsCompleted }))
-    if (this.listeners.size) this.publish({ type: 'snapshot', frame: this.snapshot(), meta: { ...this.meta } })
+    if (this.listeners.size) this.publish({ type: 'snapshot', frame: { ...this.snapshot(), ...(snap && { snap }) }, meta: { ...this.meta } })
   }
 
   subscribe(listener: (message: ServerToClientMsg) => void) {
@@ -970,7 +1119,7 @@ export class CampusSimulationEngine {
     const fraction = this.clockFraction()
     if (fraction >= 1) {
       this.timerStepPending = true
-      void this.enqueue(async () => {
+      void this.enqueueVoid(async () => {
         if (this.meta.running && this.clockFraction() >= 1) await this.advanceOneTick()
       }).catch((error: Error) => {
         this.setPlaying(false)
@@ -999,46 +1148,115 @@ export class CampusSimulationEngine {
     this.publishSnapshot()
   }
 
-  play() { return this.enqueue(() => this.setPlaying(true)) }
-  pause() { return this.enqueue(() => this.setPlaying(false)) }
+  private async prepareFirstPlan() {
+    const { tickInDay: tick, day } = this.meta
+    if (this.sparsePlanner) await this.beginSparseDay(tick, day, true)
+    else await this.plan(this.students, tick, day)
+    await this.scanEncounters()
+    this.runController.signal.throwIfAborted()
+    this.needsFirstPlan = false
+    this.checkpoint()
+    this.captureRecording(0)
+    this.publishSnapshot()
+  }
+
+  play() {
+    return this.enqueueVoid(async () => {
+      if (this.needsFirstPlan) await this.prepareFirstPlan()
+      this.runController.signal.throwIfAborted()
+      this.setPlaying(true)
+    })
+  }
+  playOnFirstConnection() {
+    return this.enqueueVoid(() => {
+      if (!this.waitingForFirstPlay) this.setPlaying(true)
+    })
+  }
+  pause() { return this.enqueueVoid(() => this.setPlaying(false)) }
+
+  private clearWorld(intent: ResetIntent) {
+    const tick = validStart(intent.resetTick)
+    if (intent.resetPersonas) this.personas.reset()
+    this.memory.resetAll()
+    this.relationships.reset(this.personas.all())
+    this.social.reset()
+    this.encounters.reset()
+    this.world.reset()
+    this.walks.clear()
+    this.awaitingWake.clear()
+    this.lastCommittedFrame = undefined
+    this.socialFraction = undefined
+    this.timerStepPending = false
+    this.weather = 'clear'
+    this.needsFirstPlan = true
+    this.students = this.freshStudents()
+    this.runController = new AbortController()
+    this.anchorAt(0)
+    Object.assign(this.meta, { day: 1, tickInDay: tick, running: false, msPerTick: this.baseMs,
+      barrierStatus: 'ready', barrierSummary: '校园已重置，等待开始', thinkingAgentIds: [] })
+    this.checkpoint(undefined, intent.recording)
+    if (intent.recording) return this.finishResetRecording(intent.recording)
+  }
+
+  private finishResetRecording(intent: RecordingIntent) {
+    // If Frame 0 reached disk before the process stopped, the store has already
+    // recovered it as a saved recording. Keep that file and its original identity.
+    const exists = this.recordings.list().some(r => r.id === intent.id)
+    const active = exists ? undefined : this.recordings.start(intent.title, this.modelsUsed(), this.recordingFrame(0), intent.id)
+    this.checkpoint()
+    return active
+  }
+
+  resetWorld(options: WorldResetOptions = {}) {
+    const tick = validStart(options.startTick ?? this.initialTick)
+    const discardRecording = options.recordingAction === 'discard'
+    const intent: ResetIntent = { resetTick: tick, resetPersonas: options.resetPersonas === true,
+      ...(options.autoRecord === true && { recording: { id: randomUUID(), title: this.recordings.sanitizeTitle(options.recordingTitle) } }) }
+    // Cancel immediately, before waiting for the old command's catch/finally blocks.
+    clearInterval(this.timer)
+    this.meta.running = false
+    this.runEpoch++
+    this.runController.abort()
+    // Preserve the order of concurrent reset requests and their recording choices.
+    return this.serialize(() => {
+      const saved = this.recordings.active && !discardRecording ? this.recordings.stop() : undefined
+      if (discardRecording) this.recordings.discard()
+      // Individual store files are atomic. This intent makes a partially written
+      // reset restartable if the process stops before the final clock checkpoint.
+      writeState(this.stateDir, 'clock.json', intent)
+      const active = this.clearWorld(intent)
+      this.publishSnapshot(true)
+      return { ok: true as const, day: 1, tickInDay: tick, ...(saved && { savedRecordingId: saved.id }),
+        ...(active && { activeRecordingId: active.id }), meta: structuredClone(this.meta) }
+    })
+  }
 
   dispatch(command: ClientToServerMsg): Promise<void> {
+    const epoch = this.runEpoch
     switch (command.type) {
       case 'play': return this.play()
       case 'pause': return this.pause()
       case 'step_once': return this.stepTick()
       case 'trigger_encounter': return this.triggerEncounter(command.initiatorId, command.responderId).then(result => {
-        if (!result.ok) throw new Error(result.message)
+        if (!result.ok && epoch === this.runEpoch) throw new Error(result.message)
       })
       case 'interrupt_agent': return this.interruptAgent(command.agentId, command.reason)
-      case 'move': return this.enqueue(() => this.interrupt(command.agentId, '临时调整目的地', command.destination))
-      case 'reset_day': return this.enqueue(async () => {
-        const tick = validStart(command.startTick ?? this.initialTick)
-        this.lastCommittedFrame = this.snapshot()
-        this.social.reset()
-        for (const s of this.students) this.memory.resetDay(s.id, 1)
-        if (this.sparsePlanner) {
-          this.students = this.freshStudents()
-          await this.beginSparseDay(tick, 1, true)
-        } else await this.plan(this.freshStudents(), tick, 1)
-        await this.scanEncounters()
-        this.checkpoint()
-        this.publishSnapshot()
-      })
-      case 'set_speed': return this.enqueue(() => {
+      case 'move': return this.enqueueVoid(() => this.interrupt(command.agentId, '临时调整目的地', command.destination))
+      case 'reset_day': return this.resetWorld(command).then(() => {})
+      case 'set_speed': return this.enqueueVoid(() => {
         this.anchorAt(this.clockFraction())
         this.meta.msPerTick = this.baseMs / command.speed
         this.publishSnapshot()
       })
-      case 'set_weather': return this.enqueue(() => {
+      case 'set_weather': return this.enqueueVoid(() => {
         this.weather = command.weather
         this.checkpoint()
         this.publishSnapshot()
       })
-      case 'speak': return this.enqueue(() => {
+      case 'speak': return this.enqueueVoid(() => {
         const student = this.findStudent(command.agentId)
         const step = student.schedule[student.activeStepIndex]
-        this.say(student, this.actionBubble(student, step) ?? `我在${this.localeName(student.locale)}，正在${student.verb}。`)
+        this.say(student, (step && this.actionBubble(student, step)) ?? `我在${this.localeName(student.locale)}，正在${student.verb}。`)
         this.publishSnapshot()
       })
     }
@@ -1046,6 +1264,8 @@ export class CampusSimulationEngine {
 
   dispose() {
     clearInterval(this.timer)
+    this.runEpoch++
+    this.runController.abort()
     this.meta.running = false
     this.listeners.clear()
   }

@@ -17,6 +17,19 @@ export type ChatMessage =
 export interface CompletionRequest {
   messages: ChatMessage[]
   tools?: OpenAIFunctionTool[]
+  signal?: AbortSignal
+}
+
+/** Custom transports and planner implementations may ignore cancellation. */
+export async function withAbort<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted()
+  let abort!: () => void
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+  try { return await Promise.race([work(), cancelled]) }
+  finally { signal.removeEventListener('abort', abort) }
 }
 
 export interface Completion {
@@ -119,25 +132,22 @@ export class OpenAiCompatibleClient {
     this.semaphore = new Semaphore(() => config.maxConcurrency)
   }
 
-  complete(studentId: string, request: CompletionRequest): Promise<Completion> {
+  complete(studentId: string, request: CompletionRequest, callerSignal = request.signal): Promise<Completion> {
     return this.semaphore.run(async () => {
+      callerSignal?.throwIfAborted()
       const provider = this.config.resolve(studentId)
       if (!provider) throw new LlmError('unconfigured', '尚未启用该同学的模型服务。')
       if (!provider.apiKey && !keylessLocal(provider.baseUrl)) throw new LlmError('missing_key', '模型服务缺少 API 密钥。')
-      const signal = AbortSignal.timeout(provider.timeoutMs ?? 20_000)
-      // The race also releases a slot when a custom transport ignores the signal.
-      let abort!: () => void
-      const timeout = new Promise<never>((_, reject) => {
-        abort = () => reject(new LlmError('timeout', '模型服务响应超时。'))
-        signal.addEventListener('abort', abort, { once: true })
-      })
+      const timeout = AbortSignal.timeout(provider.timeoutMs ?? 20_000)
+      const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
       try {
-        return await Promise.race([this.request(provider, request, signal), timeout])
+        return await withAbort(signal, () => this.request(provider, request, signal))
       } catch (error) {
-        if (signal.aborted) throw new LlmError('timeout', '模型服务响应超时。')
+        callerSignal?.throwIfAborted()
+        if (timeout.aborted) throw new LlmError('timeout', '模型服务响应超时。')
         if (error instanceof LlmError) throw error
         throw new LlmError('network', '暂时无法连接模型服务。')
-      } finally { signal.removeEventListener('abort', abort) }
+      }
     })
   }
 
@@ -152,8 +162,10 @@ export class OpenAiCompatibleClient {
       }) },
     )
     let response = await send(request.messages, request.tools)
+    signal.throwIfAborted()
     if (!response.ok && request.tools?.length && [400, 422, 501].includes(response.status)) {
       await response.body?.cancel()
+      signal.throwIfAborted()
       response = await send(messagesForJson(request))
     }
     if (!response.ok) {

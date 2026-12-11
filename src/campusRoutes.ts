@@ -56,6 +56,16 @@ export interface WalkSample {
   fraction: number
 }
 
+/** A resumed walk starts at its interrupted position and rejoins whole-slot timing at the next boundary. */
+export function walkProgress(walk: { startRatio: number; startTime: number; endTick: number; totalSlots: number }, time: number) {
+  const firstBoundary = Math.min(walk.endTick, Math.floor(walk.startTime) + 1)
+  const ratioAt = (tick: number) => 1 - (walk.endTick - tick) / walk.totalSlots
+  if (time >= firstBoundary) return Math.min(1, ratioAt(time))
+  const span = firstBoundary - walk.startTime
+  const phase = span <= 0 ? 1 : Math.max(0, (time - walk.startTime) / span)
+  return walk.startRatio + (ratioAt(firstBoundary) - walk.startRatio) * phase
+}
+
 const duration = (leg: Leg) => Math.abs(leg.end - leg.start) * leg.edge.minutes
 
 export class CampusRoutes {

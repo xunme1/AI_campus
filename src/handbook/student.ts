@@ -1,12 +1,12 @@
 import type { PublicLlmConfig } from '../../server/llm/config'
-import type { CampusSimulationEngine } from '../../server/engine'
+import type { PersonalMemoryView, RecordedChatCue } from '../shared/recordingContracts'
+import { ReplayCampusBridge } from '../replayCampusBridge'
 import type { StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
 import type { StudentPersona } from '../shared/students'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
 import { element, errorText, feedback, providerOptions } from './controls'
 import { modelSettings } from './models'
 
-type Memory = ReturnType<CampusSimulationEngine['getStudentMemory']>
 type Tab = 'schedule' | 'memory' | 'persona'
 const tabs: readonly Tab[] = ['schedule', 'memory', 'persona']
 const personaFields = ['personality', 'hobbies', 'habits', 'speakingStyle', 'bio', 'customNotes'] as const
@@ -49,7 +49,8 @@ function records(lines: { label: string; text: string; transcript?: { id: string
   return ul
 }
 
-function renderMemories(memory: Memory, locales: Map<string, string>, peers: readonly StudentKernelSnapshot[]) {
+function renderMemories(memory: PersonalMemoryView, locales: Map<string, string>, peers: readonly StudentKernelSnapshot[],
+    boards?: ReturnType<ReplayCampusBridge['getBulletinBoards']>, spoken?: RecordedChatCue[]) {
   const heading = (title: string) => {
     const h = document.createElement('h3')
     h.textContent = title
@@ -61,6 +62,7 @@ function renderMemories(memory: Memory, locales: Map<string, string>, peers: rea
   }
   const panel = element('panel-memory')
   const open = new Set([...panel.querySelectorAll<HTMLDetailsElement>('details[open]')].map(d => d.dataset.dialogue))
+  const boardOpen = panel.querySelector<HTMLDetailsElement>('.recorded-boards')?.open ?? false
   panel.replaceChildren(
     heading('今日见闻'), records([...memory.environmentMemories].reverse().map(m =>
       ({ label: when(m.tick, m.locale), text: m.summary })), '今天还没有校园见闻。'),
@@ -72,6 +74,28 @@ function renderMemories(memory: Memory, locales: Map<string, string>, peers: rea
       label: `第 ${d.nightOfDay} 天夜里`,
       text: [d.summary, ...d.fuzzyHighlights.map(h => '· ' + h), ...d.unresolvedWishes.map(w => '还想做：' + w)].join('\n'),
     })), '过夜后会留下梦境。'))
+  if (spoken?.length) {
+    const lines = document.createElement('ol')
+    lines.className = 'slot-dialogue'
+    for (const cue of spoken) {
+      const line = document.createElement('li')
+      line.textContent = cue.speakerName + '：' + cue.text
+      lines.append(line)
+    }
+    panel.prepend(heading('本帧对话原话'), lines)
+  }
+  if (boards) {
+    const board = document.createElement('details')
+    board.className = 'recorded-boards'
+    board.open = boardOpen
+    const label = document.createElement('summary')
+    label.textContent = '此刻的校园公告'
+    board.append(label, records(Object.values(boards).flat().map(post => ({
+      label: `${post.boardId === 'lecture_bulletin' ? '教学楼' : '校园广场'} · ${post.authorName}`,
+      text: `《${post.title}》\n${post.content}`,
+    })), '公告栏现在是空的。'))
+    panel.append(board)
+  }
 }
 
 export function studentHandbook(signal: AbortSignal, locales: Map<string, string>) {
@@ -80,6 +104,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
   const routing = element<HTMLFormElement>('routing-form')
   const provider = routing.elements.namedItem('provider') as HTMLSelectElement
   let remote: WebSocketCampusBridge | undefined
+  let replay: ReplayCampusBridge | undefined
   let meta: WorldMeta | undefined
   let selected: StudentKernelSnapshot | undefined
   let students: readonly StudentKernelSnapshot[] = []
@@ -135,16 +160,25 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
   }
 
   async function readMemory() {
-    if (!remote || !selected || !meta || tab === 'schedule' || loadingMemory) return
+    if ((!remote && !replay) || !selected || !meta || tab === 'schedule' || loadingMemory) return
     if (lastRead === revision) return
     lastRead = revision
     loadingMemory = true
     const request = scope.signal
     try {
-      const m = await remote.request<Memory>('/api/students/' + selected.id + '/memory', 'GET', undefined, request)
-      if (request.aborted) return
-      if (tab === 'memory') renderMemories(m, locales, students)
-      else element('relationship-list').replaceChildren(records(Object.values(m.relationships).map(r => ({
+      const m = replay ? replay.getStudentMemory(selected.id) :
+        await remote!.request<PersonalMemoryView>('/api/students/' + selected.id + '/memory', 'GET', undefined, request)
+      if (request.aborted || !m) return
+      if (tab === 'memory') {
+        const lines = replay?.getChatLinesInSlot() ?? []
+        const studentId = selected.id
+        const chats = new Set(lines.filter(line => line.speakerId === studentId).map(line => line.chatId))
+        for (const chat of meta.activeChats ?? []) {
+          if (chat.initiatorId === studentId || chat.responderId === studentId) chats.add(chat.id)
+        }
+        renderMemories(m, locales, students, replay?.getBulletinBoards(), lines.filter(line => chats.has(line.chatId)))
+      }
+      else element('relationship-list').replaceChildren(records(Object.values(replay ? replay.getRelationships()[selected.id] ?? {} : m.relationships).map(r => ({
         label: `${r.targetName} · ${r.tag} · 熟悉 ${r.familiarity} · 好感 ${r.affinity}`, text: r.memo,
       })), '暂时没有同学关系。'))
     } catch (error) {
@@ -203,44 +237,51 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
     event.preventDefault()
     if (!selected || !remote) return
     const id = selected.id
-    const bridge = remote
+    const bridge = remote, request = scope.signal
     const patch = Object.fromEntries(personaFields.map(key => {
       const value = personaInput(key).value.trim()
       return [key, key === 'hobbies' ? value.split(/[、，,\n]/).map(s => s.trim()).filter(Boolean) : value]
     }))
     void save(personaForm, async () => {
-      const result = await bridge.request<StudentPersona>('/api/students/' + id + '/persona', 'PATCH', patch)
-      if (selected?.id === id) showPersona(result, true)
+      const result = await bridge.request<StudentPersona>('/api/students/' + id + '/persona', 'PATCH', patch, request)
+      if (!request.aborted) showPersona(result, true)
     })
   }, options)
   routing.addEventListener('submit', event => {
     event.preventDefault()
     if (!selected || !remote || !config) return
     const id = selected.id
-    const bridge = remote
+    const bridge = remote, request = scope.signal
     const binding = provider.value
     void save(routing, async () => {
-      const next = await bridge.request<PublicLlmConfig>('/api/llm/config')
+      const next = await bridge.request<PublicLlmConfig>('/api/llm/config', 'GET', undefined, request)
+      if (request.aborted) return
       if (binding) next.studentProviders[id] = binding
       else delete next.studentProviders[id]
-      const result = await bridge.request<PublicLlmConfig>('/api/llm/config', 'PUT', next)
-      if (selected?.id === id) showRouting(result)
+      const result = await bridge.request<PublicLlmConfig>('/api/llm/config', 'PUT', next, request)
+      if (!request.aborted) showRouting(result)
     })
   }, options)
   signal.addEventListener('abort', () => scope.abort(), { once: true })
 
-  return (bridge: WebSocketCampusBridge | undefined, next: WorldMeta | undefined,
+  return (bridge: WebSocketCampusBridge | ReplayCampusBridge | undefined, next: WorldMeta | undefined,
     id: string, peers: readonly StudentKernelSnapshot[]) => {
     const student = peers.find(p => p.id === id)
-    const changed = remote !== bridge || selected?.id !== student?.id
+    const changed = (replay ?? remote) !== bridge || selected?.id !== student?.id
     const changedProvider = selected?.providerId !== student?.providerId
     if (next !== meta) revision++
-    remote = bridge
+    replay = bridge instanceof ReplayCampusBridge ? bridge : undefined
+    remote = bridge instanceof ReplayCampusBridge ? undefined : bridge
     selected = student
     students = peers
     meta = next
-    updateModels(bridge, peers)
-    if (changed) resetScope()
+    updateModels(remote, peers)
+    if (changed) {
+      resetScope()
+      for (const name of personaFields) personaInput(name).readOnly = !!replay
+      personaForm.querySelector<HTMLButtonElement>('button')!.hidden = !!replay
+    }
+    personaForm.hidden = !student?.persona
     const banner = element('thinking-banner')
     banner.hidden = !next || next.barrierStatus !== 'planning'
     if (next && !banner.hidden) {

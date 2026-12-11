@@ -5,10 +5,12 @@ import type { CampusWeather } from './shared/protocol'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
 import type { CampusTopology } from './campusRoutes'
 import { WebSocketCampusBridge } from './wsCampusBridge'
+import { ReplayCampusBridge } from './replayCampusBridge'
 import { BASE_MS_PER_TICK, SLOT_MINUTES, type SocialAppointmentSummary, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
 import { campusEventRegistry } from './events'
 import { element, errorText, feedback } from './handbook/controls'
 import { studentHandbook } from './handbook/student'
+import { recordingHandbook } from './handbook/replay'
 import './sandbox.css'
 
 if (import.meta.env.DEV) {
@@ -59,9 +61,9 @@ const appointmentStatus: Record<SocialAppointmentSummary['status'], string> = {
 }
 
 function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined,
-    locales: Map<string, string>, peers: readonly StudentKernelSnapshot[]) {
+    locales: Map<string, string>, peers: readonly StudentKernelSnapshot[], replay: boolean) {
   const badge = element('connection-mode')
-  badge.textContent = meta ? `内核在线 · ${meta.slotMinutes}分/帧` : '离线演示'
+  badge.textContent = replay ? '回放 · 只读' : meta ? `内核在线 · ${meta.slotMinutes}分/帧` : '离线演示'
   badge.classList.toggle('online', !!meta)
   element('local-clock').hidden = !!meta
   element('kernel-playback').hidden = !meta
@@ -73,13 +75,13 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   element('kernel-tick').textContent = planning ? '思考中…' : `帧 ${meta.tickInDay}/${meta.ticksPerDay}`
   const play = element<HTMLButtonElement>('play-pause')
   play.textContent = meta.running ? '⏸ 暂停' : '▶ 播放'
-  play.disabled = planning && !meta.running
-  element<HTMLButtonElement>('step-once').disabled = planning || meta.running
+  play.disabled = replay || (planning && !meta.running)
+  element<HTMLButtonElement>('step-once').disabled = replay || planning || meta.running
   element<HTMLSelectElement>('kernel-speed').value = String(BASE_MS_PER_TICK / meta.msPerTick)
   if (!student) return
-  element<HTMLButtonElement>('interrupt').disabled = planning
+  element<HTMLButtonElement>('interrupt').disabled = replay || planning
   const encounter = element<HTMLButtonElement>('encounter')
-  encounter.disabled = planning || encounter.getAttribute('aria-busy') === 'true'
+  encounter.disabled = replay || planning || encounter.getAttribute('aria-busy') === 'true'
   const peerName = (id: string) => peers.find(peer => peer.id === id)?.name ?? id
   const appointments = (meta.appointments ?? []).filter(a => a.day === meta.day && a.participantIds.includes(student.id))
     .sort((a, b) => a.startTick - b.startTick)
@@ -98,7 +100,8 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   const active = current && current.startTick <= meta.tickInDay && current.endTick > meta.tickInDay ? current : undefined
   const start = student.schedule.findIndex(step => step.endTick > meta.tickInDay)
   element('step-progress').textContent = active ? `${meta.tickInDay - active.startTick}/${active.slots} 帧` : ''
-  const steps = (start < 0 ? [] : student.schedule.slice(start, start + 4)).map((step, i) => {
+  const visibleSteps = replay ? student.schedule : start < 0 ? [] : student.schedule.slice(start, start + 4)
+  const steps = visibleSteps.map(step => {
     const walking = step.eventId === 'move_to' || step.eventId === 'resume_move'
     const place = walking ? String(step.args.target_locale) : step.locale
     const verb = step.eventId === 'resume_move' ? '继续前往' : campusEventRegistry.get(step.eventId)?.visual.verb ?? step.eventId
@@ -111,11 +114,11 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
       caption.textContent = '🤝 约会'
       li.lastElementChild!.replaceChildren(caption, ' ' + [appointment?.title ?? step.note ?? verb, partner].filter(Boolean).join(' · '))
     }
-    if (i === 0 && active) li.setAttribute('aria-current', 'step')
+    if (step === active) li.setAttribute('aria-current', 'step')
     return li
   })
   element('schedule').replaceChildren(...steps)
-  const history = student.actionHistory.slice(-4).reverse().map(entry => {
+  const history = (replay ? [...student.actionHistory] : student.actionHistory.slice(-4)).reverse().map(entry => {
     const day = entry.day === meta.day ? '' : `第${entry.day}天 `
     return timelineEntry(day + clock(entry.tick), entry.text)
   })
@@ -149,12 +152,38 @@ function connectViewer(
   let lastDetails = ''
   let meta: WorldMeta | undefined
   let kernelStudents: readonly StudentKernelSnapshot[] = []
+  let live = bridge
+  let liveGuideExpanded = true
 
   const updateHandbook = studentHandbook(listeners.signal, locales)
+  const updateRecordings = recordingHandbook(listeners.signal, {
+    enter(recording) {
+      if (!(live instanceof WebSocketCampusBridge) || !live.connected) return
+      const replay = new ReplayCampusBridge(recording, topology)
+      liveGuideExpanded = !guideBody.hidden
+      live.dispatchKernel({ type: 'pause' })
+      bindSource(replay)
+      setExpanded(true)
+      element('exit-replay').focus()
+    },
+    exit() {
+      if (!(bridge instanceof ReplayCampusBridge)) return
+      const replay = bridge
+      bindSource(live)
+      replay.dispose()
+      setExpanded(liveGuideExpanded)
+      const focusTarget = liveGuideExpanded && live instanceof WebSocketCampusBridge ? element('open-recordings') : toggle
+      focusTarget.focus()
+    },
+    select,
+  })
 
   function showInspector() {
-    updateHandbook(bridge instanceof WebSocketCampusBridge && meta ? bridge : undefined, meta, selected, kernelStudents)
-    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales, kernelStudents)
+    const replay = bridge instanceof ReplayCampusBridge ? bridge : undefined
+    const remote = bridge instanceof WebSocketCampusBridge && meta ? bridge : undefined
+    updateRecordings(remote, replay, meta)
+    updateHandbook(replay ?? remote, meta, selected, kernelStudents)
+    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales, kernelStudents, !!replay)
   }
 
   for (const locale of topology.locales) destination.add(new Option(locale.name, locale.id))
@@ -163,10 +192,12 @@ function connectViewer(
   function applyInsets() {
     const rect = guide.getBoundingClientRect()
     const expanded = !guideBody.hidden
+    const dock = element('replay-dock')
+    const bottom = dock.hidden ? 55 : window.innerHeight - dock.getBoundingClientRect().top + 10
     map.setViewInsets({
       left: 12, top: compact.matches ? 56 : 12,
       right: !compact.matches && expanded ? window.innerWidth - rect.left + 12 : 12,
-      bottom: compact.matches && expanded ? window.innerHeight - rect.top + 10 : 55,
+      bottom: compact.matches && expanded ? Math.max(bottom, window.innerHeight - rect.top + 10) : bottom,
     })
   }
 
@@ -174,6 +205,7 @@ function connectViewer(
     guideBody.hidden = !on
     toggle.setAttribute('aria-expanded', String(on))
     toggle.title = on ? '收起校园手册' : '展开校园手册'
+    toggle.setAttribute('aria-label', toggle.title)
     guide.classList.toggle('collapsed', !on)
     applyInsets()
   }
@@ -205,8 +237,8 @@ function connectViewer(
     let place = student ? (locales.get(student.locale) ?? '校园步道') : '暂无在校学生'
     if (student?.destination) place += ' → ' + locales.get(student.destination)
     element('current-locale').textContent = place
-    move.disabled = !student || (student.destination ?? student.locale) === destination.value
-    speak.disabled = !student
+    move.disabled = bridge instanceof ReplayCampusBridge || !student || (student.destination ?? student.locale) === destination.value
+    speak.disabled = bridge instanceof ReplayCampusBridge || !student
   }
 
   function showProfiles(students: readonly StudentFrame[]) {
@@ -259,23 +291,32 @@ function connectViewer(
         button.setAttribute('aria-pressed', String(button.dataset.weather === next.weather))
       }
     }
+    const first = !frame
     frame = next
-    map.update(next.students.map(asResident))
-    showProfiles(next.students)
+    map.update(next.students.map(asResident), first || next.snap)
+    if (!(bridge instanceof ReplayCampusBridge) || first) showProfiles(next.students)
     showDetails()
   }
 
-  let unsubscribe: () => void
+  let unsubscribe: (() => void) | undefined
   function bindSource(source: CampusBridge) {
+    unsubscribe?.()
     bridge = source
+    lastDetails = ''
     frame = undefined
     meta = undefined
     kernelStudents = []
+    destination.disabled = source instanceof ReplayCampusBridge
+    for (const button of weatherButtons) button.disabled = source instanceof ReplayCampusBridge
     showInspector()
     const offFrames = source.subscribe(drawFrame)
     const offMeta = source.subscribeMeta?.((next, students) => {
       meta = next
       kernelStudents = students
+      if (source instanceof ReplayCampusBridge) {
+        showProfiles(students)
+        showDetails()
+      }
       showInspector()
     })
     unsubscribe = () => {
@@ -292,10 +333,10 @@ function connectViewer(
       message.hidden = false
     }
     remote.onDisconnect = () => {
-      unsubscribe()
       remote.dispose()
+      live = new LocalCampusBridge(topology)
+      if (bridge === remote) bindSource(live)
       message.hidden = true
-      bindSource(new LocalCampusBridge(topology))
       notice.textContent = '校园内核已断开，已切换到离线演示。'
     }
   }
@@ -330,7 +371,7 @@ function connectViewer(
       if (remote === bridge && !listeners.signal.aborted) feedback(errorText(error))
     } finally {
       encounter.removeAttribute('aria-busy')
-      encounter.disabled = meta?.barrierStatus === 'planning'
+      encounter.disabled = bridge instanceof ReplayCampusBridge || meta?.barrierStatus === 'planning'
     }
   }, options)
   toggle.addEventListener('click', () => setExpanded(guideBody.hidden), options)
@@ -374,8 +415,9 @@ function connectViewer(
   return () => {
     listeners.abort()
     resize.disconnect()
-    unsubscribe()
+    unsubscribe?.()
     bridge.dispose()
+    if (bridge !== live) live.dispose()
     map.dispose()
   }
 }

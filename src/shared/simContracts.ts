@@ -109,6 +109,15 @@ export interface WorldMeta {
   thinkingAgentIds?: string[]
   appointments?: SocialAppointmentSummary[]
   activeChats?: ActiveChatSummary[]
+  recording?: { active: boolean; id?: string; title?: string; frameCount: number; markerCount: number }
+}
+
+export interface WorldResetOptions {
+  startTick?: number
+  resetPersonas?: boolean
+  recordingAction?: 'save' | 'discard'
+  autoRecord?: boolean
+  recordingTitle?: string
 }
 
 export interface PlannerContext {
@@ -147,6 +156,6 @@ export type ClientToServerMsg =
   | { type: 'set_weather'; weather: CampusWeather }
   | { type: 'interrupt_agent'; agentId: string; reason?: string }
   | { type: 'trigger_encounter'; initiatorId?: string; responderId?: string }
-  | { type: 'reset_day'; startTick?: number }
+  | ({ type: 'reset_day' } & WorldResetOptions)
   | { type: 'move'; agentId: string; destination: string }
   | { type: 'speak'; agentId: string }
