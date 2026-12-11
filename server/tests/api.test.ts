@@ -110,6 +110,52 @@ test('config PUT and GET never return credentials and masked edits preserve the 
   assert.deepEqual((await (await api(engine, '/api/llm/config')).json()).providers.length, 2)
 })
 
+test('provider DELETE removes the provider, unbinds students/default, and rejects unknown or env providers', async t => {
+  const stateDir = mkdtempSync(fileURLToPath(new URL('../../.test-api-del-', import.meta.url)))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const engine = await CampusSimulationEngine.create({
+    sparse: true, startTick: 0, stateDir,
+    env: { LLM_BASE_URL: 'http://127.0.0.1:11434/v1', LLM_MODEL: 'env-local' },
+  })
+  t.after(() => engine.dispose())
+  const id0 = engine.students[0].id
+  const id1 = engine.students[1].id
+  const saved = await api(engine, '/api/llm/config', 'PUT', {
+    providers: [
+      { id: 'env-default', name: '环境变量服务', baseUrl: 'http://127.0.0.1:11434/v1', model: 'env-local' },
+      { id: 'custom-a', name: '自定义A', baseUrl: 'https://models.example.test/v1', model: 'a', apiKey: 'sk-del-test-9999' },
+      { id: 'custom-b', name: '自定义B', baseUrl: 'https://models.example.test/v1', model: 'b', apiKey: 'sk-keep-test-8888' },
+    ],
+    defaultProviderId: 'custom-a',
+    studentProviders: { [id0]: 'custom-a', [id1]: 'custom-b' },
+    maxConcurrency: 3,
+  })
+  assert.equal(saved.status, 200)
+
+  const missing = await api(engine, '/api/llm/providers/does-not-exist', 'DELETE')
+  assert.equal(missing.status, 404)
+
+  const envBlocked = await api(engine, '/api/llm/providers/env-default', 'DELETE')
+  assert.equal(envBlocked.status, 400)
+
+  let latest: ServerToClientMsg | undefined
+  t.after(engine.subscribe(msg => { latest = msg }))
+  const deleted = await api(engine, '/api/llm/providers/custom-a', 'DELETE')
+  assert.equal(deleted.status, 200)
+  const after = await deleted.json() as PublicLlmConfig
+  assert.deepEqual(after.providers.map(p => p.id), ['env-default', 'custom-b'])
+  assert.equal(after.defaultProviderId, undefined)
+  assert.deepEqual(after.studentProviders, { [id1]: 'custom-b' })
+  assert.ok(!JSON.stringify(after).includes('sk-keep-test-8888'))
+  assert.equal(latest?.type, 'snapshot')
+  if (latest?.type === 'snapshot') {
+    assert.equal(latest.frame.students[0].providerId, undefined)
+    assert.equal(latest.frame.students[1].providerId, 'custom-b')
+  }
+  const onDisk = JSON.parse(readFileSync(join(stateDir, 'llm-config.json'), 'utf8'))
+  assert.deepEqual(onDisk.providers.map((p: { id: string }) => p.id), ['env-default', 'custom-b'])
+})
+
 test('a viewer can see the first wake-up barrier while its planner is still running', async t => {
   let announce!: () => void
   let release!: () => void

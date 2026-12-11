@@ -19,7 +19,16 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
   let students: readonly StudentFrame[] = []
   let config: PublicLlmConfig | undefined
   let providers: ProviderDraft[] = []
+  let persistedIds = new Set<string>()
   let session = 0
+
+  function unbindProvider(id: string) {
+    if (!config) return
+    if (config.defaultProviderId === id) config.defaultProviderId = undefined
+    for (const [studentId, boundId] of Object.entries(config.studentProviders)) {
+      if (boundId === id) delete config.studentProviders[studentId]
+    }
+  }
 
   function renderBindings() {
     if (!config) return
@@ -69,6 +78,44 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
       if (key === 'baseUrl' || key === 'apiKey') label.className = 'wide'
       fields.append(label)
     }
+    const actions = document.createElement('div')
+    actions.className = 'provider-actions wide'
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'provider-delete'
+    remove.textContent = '删除服务'
+    remove.addEventListener('click', async () => {
+      if (!config) return
+      if (!persistedIds.has(provider.id)) {
+        providers = providers.filter(item => item.id !== provider.id)
+        unbindProvider(provider.id)
+        details.remove()
+        renderBindings()
+        status.textContent = '已移除未保存的服务草稿。'
+        return
+      }
+      if (!remote?.connected) return
+      const current = session
+      controls.disabled = save.disabled = true
+      status.textContent = '正在删除服务…'
+      try {
+        const result = await remote.request<PublicLlmConfig>('/api/llm/providers/' + encodeURIComponent(provider.id), 'DELETE')
+        if (current !== session) return
+        persistedIds = new Set(result.providers.map(item => item.id))
+        providers = providers.filter(item => item.id !== provider.id)
+        unbindProvider(provider.id)
+        details.remove()
+        renderBindings()
+        saved(result)
+        status.textContent = `已删除服务「${provider.name || provider.id}」。`
+      } catch (error) {
+        if (current === session) status.textContent = errorText(error)
+      } finally {
+        if (current === session) controls.disabled = save.disabled = false
+      }
+    })
+    actions.append(remove)
+    fields.append(actions)
     details.append(summary, fields)
     return details
   }
@@ -83,7 +130,8 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
       const next = await remote.request<PublicLlmConfig>('/api/llm/config')
       if (current !== session) return
       config = next
-      providers = next.providers
+      providers = next.providers.map(item => ({ ...item }))
+      persistedIds = new Set(next.providers.map(item => item.id))
       list.replaceChildren(...providers.map(p => providerEditor(p)))
       renderBindings()
       controls.disabled = save.disabled = false
@@ -98,6 +146,7 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
   dialog.addEventListener('close', () => {
     session++
     providers = []
+    persistedIds = new Set()
     config = undefined
     list.replaceChildren()
     bindings.replaceChildren()

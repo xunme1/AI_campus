@@ -387,6 +387,15 @@ export class CampusSimulationEngine {
     })
   }
 
+  deleteLlmProvider(id: string) {
+    return this.enqueue(() => {
+      const config = this.config.removeProvider(id)
+      for (const student of this.students) this.refreshMetadata(student)
+      this.publishSnapshot()
+      return config
+    })
+  }
+
   recordDialogue(id: string, record: Omit<DialogueMemory, 'id'>) {
     return this.enqueue(() => {
       const entry = this.memory.recordDialogue(id, record)

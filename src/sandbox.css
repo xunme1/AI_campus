@@ -219,6 +219,8 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 #provider-list summary { cursor: pointer; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .provider-fields, #model-bindings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
 .provider-fields .wide, #model-bindings label:first-child { grid-column: 1 / -1; }
+.provider-actions { display: flex; justify-content: flex-end; }
+.handbook-form button.provider-delete { border-color: #d6b6ac; color: #8c3d2b; background: #fbf1ee; }
 #model-feedback { margin: 0; color: #80512c; font-size: 12px; }
 
 .guide-bar { padding-right: 8px; }

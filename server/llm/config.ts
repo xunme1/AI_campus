@@ -178,4 +178,22 @@ export class LlmConfigStore {
     this.config = next
     return this.getPublic()
   }
+
+  removeProvider(id: string): PublicLlmConfig {
+    if (!this.config.providers.some(provider => provider.id === id)) {
+      throw new Error('找不到指定的模型服务。')
+    }
+    if (this.fromEnv && id === this.fromEnv.id) {
+      throw new Error('环境变量自动注册的服务不能在此删除，请先移除对应环境变量。')
+    }
+    const providers = this.config.providers.filter(provider => provider.id !== id)
+    const defaultProviderId = this.config.defaultProviderId === id ? undefined : this.config.defaultProviderId
+    const studentProviders = Object.fromEntries(
+      Object.entries(this.config.studentProviders).filter(([, providerId]) => providerId !== id),
+    )
+    const next: LlmConfig = { ...this.config, providers, defaultProviderId, studentProviders }
+    writeState(this.stateDir, filename, { ...next, defaultProviderId: next.defaultProviderId ?? null })
+    this.config = next
+    return this.getPublic()
+  }
 }

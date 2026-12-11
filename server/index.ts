@@ -163,6 +163,16 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
       if (method === 'PATCH' && section === 'persona') return json(await engine.updatePersona(id, await jsonBody(request)))
     }
     if (method === 'PUT' && path === '/api/llm/config') return json(await engine.updateLlmConfig(await jsonBody(request)))
+    const providerRoute = /^\/api\/llm\/providers\/([^/]+)$/.exec(path)
+    if (providerRoute && method === 'DELETE') {
+      let id: string
+      try { id = decodeURIComponent(providerRoute[1]) }
+      catch { throw new HttpError(400, '服务编号格式无效') }
+      if (!engine.getLlmConfig().providers.some(provider => provider.id === id)) {
+        return json({ error: '找不到指定的模型服务。' }, 404)
+      }
+      return json(await engine.deleteLlmProvider(id))
+    }
     if (method === 'POST' && path === '/api/social/encounter') {
       const { initiatorId, responderId } = encounterCommand(request.body ? await jsonBody(request) : {})
       return json(await engine.triggerEncounter(initiatorId, responderId))
