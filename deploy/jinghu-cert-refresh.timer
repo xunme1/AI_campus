@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Jinghu TLS renewal
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

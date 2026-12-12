@@ -8,7 +8,7 @@ export const SLOT_MINUTES = 10
 export const TICKS_PER_DAY = 144
 export const BASE_MS_PER_TICK = 2000
 /** Bump when changing simulation behaviour, independent of the recording file format. */
-export const KERNEL_VERSION = '2026.12.12.2'
+export const KERNEL_VERSION = '2026.12.12.3'
 
 /** Half-open interval [startTick, endTick) in one simulation day. */
 export interface ScheduleStep {
@@ -158,6 +158,7 @@ export type PauseRequest = { kind: 'campus'; day: number; tickInDay: number }
   | { kind: 'duration'; ticks: number } | { kind: 'clock'; minutes: number } | { kind: 'clear' }
 
 export interface WorldMeta {
+  timetableVersion?: number
   autoPause?: PauseTarget
   pausedAtTarget?: boolean
   kernelVersion?: string
@@ -186,12 +187,13 @@ export interface WorldResetOptions {
 }
 
 export interface PlannerContext {
+  hobbies?: readonly string[]
   activityOptions?: readonly ActivityOption[]
   goals?: StudentGoal[]
   day: number
   currTick: number
   currLocale: string
-  student: Pick<StudentKernelSnapshot, 'id' | 'name' | 'dorm' | 'hunger' | 'energy'>
+  student: Pick<StudentKernelSnapshot, 'id' | 'name' | 'dorm' | 'hunger' | 'energy'> & { major?: string }
   topology: CampusTopology
   weather: CampusWeather
   interruptedTrip?: InterruptedTrip

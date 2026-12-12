@@ -1,4 +1,6 @@
 import { campusEventRegistry, matchesLocale } from '../src/events'
+import { coursesForDay } from '../src/shared/timetable'
+import { hobbyActions, hobbyAvailable, hobbyByDorm, hobbySlots, interestsOf } from '../src/shared/hobbies'
 import {
   TICKS_PER_DAY, type PlannerContext, type PlannerPort, type ScheduleStep, type ValidationIssue,
 } from '../src/shared/simContracts'
@@ -29,6 +31,7 @@ interface Visit {
   duration?: number
   note: string
   after: string
+  restSlots?: number
 }
 
 /** Each window ends at a campus clock time. A late replan skips elapsed windows. */
@@ -45,8 +48,23 @@ function visit(cursor: ScheduleCursor, until: number, activity: Visit) {
     return
   }
   if (cursor.moveTo(activity.locale) && cursor.append(activity.eventId, args, activity.note, until)) {
-    cursor.fillUntil(until, activity.after)
+    cursor.fillUntil(Math.min(until, cursor.tick + (activity.restSlots ?? TICKS_PER_DAY)), activity.after)
   }
+}
+
+function personalHobby(ctx: PlannerContext) {
+  const hobby = hobbyByDorm[ctx.student.dorm]
+  if (!hobby || !interestsOf({ hobbies: ctx.hobbies ?? [] }).includes(hobby)) return
+  return { hobby, slots: hobbySlots[hobby] }
+}
+
+function practice(cursor: ScheduleCursor, until: number) {
+  const { ctx } = cursor
+  const home = ctx.student.dorm
+  const args = personalHobby(ctx)
+  const arrival = cursor.tick + ctx.topology.slots_10min[cursor.locale][home]
+  if (!args || arrival + args.slots > until || !hobbyAvailable(args.hobby, arrival, args.slots)) return false
+  return cursor.moveTo(home) && cursor.append('practice_hobby', args, '回寝室' + hobbyActions[args.hobby], until)
 }
 
 function timetable(ctx: PlannerContext): ScheduleStep[] {
@@ -64,13 +82,28 @@ function timetable(ctx: PlannerContext): ScheduleStep[] {
   const offset = ordinal % 2
   const wake = 42 + ordinal % 3
   const home = ctx.student.dorm
+  const classes = coursesForDay(ctx.day, [ctx.student])
+  const before = (until: number, locale: string) => {
+    const next = classes.find(c => c.endTick > cursor.tick)
+    return next ? Math.min(until, next.startTick - ctx.topology.slots_10min[locale][classroom]) : until
+  }
+  const attendThrough = (limit: number) => {
+    for (const course of classes) {
+      if (course.startTick >= limit || course.endTick <= cursor.tick) continue
+      if (course.endTick - cursor.tick - ctx.topology.slots_10min[cursor.locale][classroom] < 2) continue
+      cursor.moveTo(classroom)
+      cursor.fillUntil(course.startTick, '翻翻讲义，准备上课。')
+      cursor.append('attend_class', { slots: course.endTick - cursor.tick }, course.courseName)
+    }
+  }
   const atHome = (until: number, eventId: string, note: string) => visit(cursor, until, {
     locale: home, eventId, note, args: eventId === 'idle' ? { reason: note } : {}, after: note,
   })
-  const meal = (until: number, note: string, food: string) => visit(cursor, until, {
+  const meal = (until: number, note: string, food: string) => visit(cursor, before(until, canteen), {
     locale: canteen, eventId: 'eat_at_canteen', args: { meal_note: food }, note, after: '吃好啦，收拾一下餐盘。',
   })
-  const activity = (until: number, locale: string, note: string) => {
+  const activity = (limit: number, locale: string, note: string) => {
+    const until = before(limit, locale)
     if (locale === library) {
       const args = (ctx.day + ordinal) % 2 ? { topic: routine.topic } : { book_title: routine.book }
       visit(cursor, until, { locale, eventId: 'study_in_library', args, note, after: '把刚刚读到的要点记下来。' })
@@ -84,17 +117,22 @@ function timetable(ctx: PlannerContext): ScheduleStep[] {
   }
 
   atHome(wake, 'sleep_in_dorm', '夜间休息')
-  atHome(wake + 2, 'idle', '起床洗漱，带好今天要用的书。')
-  meal(52 + offset, '早餐', ordinal % 2 ? '青菜汤面' : '豆浆和包子')
-  visit(cursor, 62, { locale: classroom, eventId: 'attend_class', note: '上午课程', after: '整理课堂笔记。' })
-  activity(70, library, '课后自习')
-  meal(77 + offset, '午餐', ordinal % 2 ? '番茄鸡蛋盖饭' : '菌菇米线')
-  activity(88 + offset, routine.afterLunch, '午后安排')
-  activity(99 + offset, routine.afternoon, '下午活动')
-  const remaining = [library, field, cafe].find(place => place !== routine.afterLunch && place !== routine.afternoon)!
-  activity(106 + offset, remaining, '晚饭前的自由时间')
+  const breakfastEnd = before(50 + offset, canteen)
+  atHome(Math.min(wake + 2, breakfastEnd - 2 - ctx.topology.slots_10min[home][canteen]), 'idle', '起床洗漱，带好今天要用的书。')
+  meal(breakfastEnd, '早餐', ordinal % 2 ? '青菜汤面' : '豆浆和包子')
+  activity(59, library, '早间自习')
+  attendThrough(72)
+  activity(70, library, '整理学习笔记')
+  meal(76 + offset, '午餐', ordinal % 2 ? '番茄鸡蛋盖饭' : '菌菇米线')
+  activity(89, routine.afterLunch, '午后安排')
+  attendThrough(102)
+  const places = [...new Set([routine.afternoon, field, cafe, library])]
+  const missing = () => places.find(locale => !cursor.steps.some(s => s.locale === locale &&
+    ['study_in_library', 'jog_at_sports_field', 'drink_at_cafe'].includes(s.eventId)))
+  for (const end of [99, 106]) activity(end + offset, missing() ?? routine.afternoon, '下午活动')
   meal(113 + offset, '晚餐', ordinal % 2 ? '时蔬炒饭' : '小馄饨')
-  activity(127 + offset, ordinal % 2 ? cafe : library, ordinal % 2 ? '晚间放松' : '晚自习')
+  if (missing()) activity(119, missing()!, '晚饭后的自由时间')
+  if (!practice(cursor, 129)) activity(127 + offset, ordinal % 2 ? cafe : library, '晚间放松')
   atHome(133 + offset, 'idle', '洗漱、整理书包，准备休息。')
   atHome(TICKS_PER_DAY, 'sleep_in_dorm', '回寝就寝')
   cursor.fillUntil(TICKS_PER_DAY)
@@ -182,7 +220,11 @@ export function planMealSegment(ctx: PlannerContext, schedule: readonly Schedule
   const { currTick: now, day, topology: { slots_10min: travel } } = ctx
   if (now < 42 || now >= 135 || ctx.requestedDestination || ctx.interruptedTrip) return []
   const urgent = urgentMeal(ctx.student.hunger, now)
-  if (!urgent && !meals.some(([start, stop]) => start <= now && now < stop)) return []
+  // An invitation can consume the whole lunch break. Look for an actual
+  // breakfast and check for completed meals before offering a late lunch.
+  const delayedLunch = now >= 81 && now < 90 && experiences?.some(e =>
+    completedMeal(e, day, now) && mealAt(e.tick - 2) === 'breakfast')
+  if (!urgent && !delayedLunch && !meals.some(([start, stop]) => start <= now && now < stop)) return []
   const arrival = now + travel[ctx.currLocale][canteen]
   const period = mealAt(arrival)
   const ateRecently = (end: number, meal: unknown) => end <= now &&
@@ -205,7 +247,7 @@ export function planMealSegment(ctx: PlannerContext, schedule: readonly Schedule
   const dish = ctx.goals?.find(g => g.day === day && g.status === 'pending' && g.eventId === 'eat_at_canteen' &&
     isCurrentDish(g.factId, day, cursor.tick))
   if (!cursor.append('eat_at_canteen', { ...dish?.args },
-      dish?.title ?? (urgent ? '已经很饿了，先到食堂补餐' : '去窗口看看今天吃什么'), until)) return []
+      dish?.title ?? (urgent ? '已经很饿了，先到食堂补餐' : delayedLunch ? '午休时没顾上，先去吃午饭。' : '去窗口看看今天吃什么'), until)) return []
   return cursor.steps
 }
 
@@ -245,7 +287,8 @@ export function planFallbackSegment(ctx: PlannerContext, schedule: readonly Sche
   }
   const end = Math.min(ctx.currTick + 12, 135)
   const nextCourse = reachableCourse(ctx, courses, departBy(classroom))
-  const upcoming = nextCourse && nextCourse.startTick < end ? nextCourse : undefined
+  const arrival = cursor.tick + ctx.topology.slots_10min[cursor.locale][classroom]
+  const upcoming = nextCourse && nextCourse.startTick <= arrival + 2 ? nextCourse : undefined
   // Don't pad a free activity with idle time into the next meal, or leave too
   // little time to walk to a class just outside this planning window.
   const nextMeal = meals.find(([start]) => start > ctx.currTick)?.[0] ?? 135
@@ -264,15 +307,19 @@ export function planFallbackSegment(ctx: PlannerContext, schedule: readonly Sche
     cursor.moveTo(classroom)
     cursor.fillUntil(upcoming.startTick, '提前翻翻讲义。')
     const available = Math.min(upcoming.endTick, departBy(classroom)) - cursor.tick
-    cursor.append('attend_class', { slots: Math.min(6, available) }, upcoming.courseName)
+    cursor.append('attend_class', { slots: Math.min(9, available) }, upcoming.courseName)
   } else if (ctx.student.energy <= 20) {
     visit(cursor, leaveBy(ctx.student.dorm), { locale: ctx.student.dorm, eventId: 'sleep_in_dorm', duration: 4,
-      note: '有点累，先补个觉。', after: '慢慢醒醒神。' })
+      note: '有点累，先补个觉。', after: '慢慢醒醒神。', restSlots: 1 })
   } else {
     // A new interest waits for a real free window. Don't displace a walk, meal,
     // class, sleep or reserved appointment, or assume the goal is already done.
     for (const goal of pending) {
       if (goal.eventId === 'eat_at_canteen') continue
+      if (goal.eventId === 'practice_hobby') {
+        if (practice(cursor, leaveBy(ctx.student.dorm))) return cursor.steps
+        continue
+      }
       visit(cursor, leaveBy(goal.locale), { locale: goal.locale, eventId: goal.eventId, args: goal.args,
         duration: 4, note: goal.title, after: '歇一会儿，想想接下来的安排。' })
       if (cursor.steps.length) return cursor.steps
@@ -281,13 +328,46 @@ export function planFallbackSegment(ctx: PlannerContext, schedule: readonly Sche
       attend(cursor, ready)
       return cursor.steps
     }
-    const places = [library, cafe, field, 'outdoor_plaza_01']
-    const index = Number(ctx.student.id.slice(-2)) + Math.floor(ctx.currTick / 10) + ctx.day
-    const place = places[index % places.length]
-    const activity = place === library ? 'study_in_library' : place === cafe ? 'drink_at_cafe' :
-      place === field ? 'jog_at_sports_field' : 'read_bulletin_board'
-    visit(cursor, leaveBy(place), { locale: place, eventId: activity, duration: 4,
-      note: '课余安排', after: '收拾一下，想想接下来去哪。' })
+    const practiced = experiences?.some(e => e.day === ctx.day && (e.eventId === 'practice_hobby' ||
+      e.eventId === 'hobby_together' && e.details.status === 'completed' && e.details.hobby === hobbyByDorm[ctx.student.dorm])) ??
+      schedule.some(s => s.eventId === 'practice_hobby' && s.endTick <= ctx.currTick)
+    const weekend = (ctx.day - 1) % 7 >= 5
+    const ordinal = Number(ctx.student.id.slice(-2)) || 0
+    const freeTime = (weekend ? 60 : 104) + (ordinal + ctx.day) % 3 * 3
+    if (cursor.tick >= freeTime && !practiced && ctx.student.energy > 25 && ctx.student.hunger < 70 &&
+        practice(cursor, leaveBy(ctx.student.dorm))) return cursor.steps
+    if (cursor.tick >= 114 && cursor.locale === ctx.student.dorm) {
+      cursor.fillUntil(leaveBy(cursor.locale), '在寝室整理东西，放松一会儿。')
+      return cursor.steps
+    }
+    // Avoid shuttling across campus for a second notice or another run.
+    // Longer study blocks leave room for a real break and fewer walks.
+    const index = ordinal + Math.floor(ctx.currTick / 10) + ctx.day
+    const done = (eventId: string) => schedule.some(s => s.eventId === eventId && s.endTick <= cursor.tick)
+    const options: [string, string, number][] = [
+      [library, 'study_in_library', 8 + index % 3],
+      [cafe, 'drink_at_cafe', 3 + index % 2],
+      [field, 'jog_at_sports_field', 3 + ordinal % 3],
+      ['outdoor_plaza_01', 'read_bulletin_board', 1],
+    ]
+    const travel = ctx.topology.slots_10min[cursor.locale]
+    const nearby = options.slice(index % options.length).concat(options.slice(0, index % options.length))
+    // In a short gap, compare time spent at the destination with the detour.
+    // Preserve the student's preferred order when there's a longer break.
+    if (leaveBy(cursor.locale) - cursor.tick < 8) nearby.sort(([a], [b]) => travel[a] - travel[b])
+    for (const [locale, eventId, duration] of nearby) {
+      if (locale !== library && done(eventId)) continue
+      if (locale === field && (ctx.student.energy < 40 || cursor.tick >= 123 ||
+          (hobbyByDorm[ctx.student.dorm] !== 'sport' && (ctx.day + ordinal) % 3 !== 0))) continue
+      if (locale === cafe && cursor.tick >= 120) continue
+      if (locale === 'outdoor_plaza_01' && travel[locale] > 1) continue
+      if (cursor.tick >= 126 && travel[locale] > 0) continue
+      const available = leaveBy(locale) - cursor.tick - travel[locale]
+      if (travel[locale] && available < travel[locale] + Math.min(3, duration)) continue
+      visit(cursor, leaveBy(locale), { locale, eventId, duration,
+        note: '课余安排', after: '收拾一下，想想接下来去哪。', restSlots: later ? undefined : 2 })
+      if (cursor.steps.length) break
+    }
   }
   if (!cursor.steps.length) cursor.fillUntil(leaveBy(cursor.locale))
   return cursor.steps

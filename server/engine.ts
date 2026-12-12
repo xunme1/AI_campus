@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
-import { CampusRoutes, walkProgress, type CampusTopology, type Point } from '../src/campusRoutes'
+import { CampusRoutes, routeMinutes, walkProgress, type CampusTopology, type Point } from '../src/campusRoutes'
+import { hobbyActions, hobbyByDorm } from '../src/shared/hobbies'
+import { TIMETABLE_VERSION } from '../src/shared/timetable'
 import { campusEventRegistry, type EventRuntimeContext } from '../src/events'
 import type { CampusWeather, StudentFrame } from '../src/shared/protocol'
 import { settleStudents } from '../src/shared/studentPlaces'
@@ -21,6 +23,7 @@ import { SocialStore, type ActiveChatSession, type SocialAppointment, type Socia
 import { LlmPlanner, type SparsePlannerPort } from './llm/planner'
 import type { PlanningInput } from './llm/prompts'
 import { LlmConfigStore } from './llm/config'
+import { teamFetch } from './teamFetch'
 import { OpenAiCompatibleClient, withAbort } from './llm/client'
 import { MemoryStore, type DialogueMemory } from './memoryStore'
 import { PersonaStore } from './personas'
@@ -44,6 +47,7 @@ export interface EngineOptions {
   msPerTick?: number
   planner?: PlannerPort | SparsePlannerPort
   sparse?: boolean
+  team?: boolean
   stateDir?: string | null
   recordingsDir?: string | null
   /** Embedded benchmarks and legacy clients may explicitly opt into manual recording. */
@@ -168,9 +172,16 @@ export class CampusSimulationEngine {
     engine.initialization = engine.enqueueVoid(async () => {
       if (!await engine.restore()) {
         engine.runController.signal.throwIfAborted()
-        if (engine.sparsePlanner) await engine.beginSparseDay(engine.initialTick, engine.memory.latestDay(), true)
-        else await engine.plan(engine.students, engine.initialTick, 1)
-        await engine.scanEncounters()
+        if (options.team && !engine.savedClock) {
+          // Deploying or opening the site must not spend the team's model credit.
+          engine.needsFirstPlan = true
+          engine.meta.barrierStatus = 'ready'
+          engine.meta.barrierSummary = '共享校园已就绪，等待开始'
+        } else {
+          if (engine.sparsePlanner) await engine.beginSparseDay(engine.initialTick, engine.memory.latestDay(), true)
+          else await engine.plan(engine.students, engine.initialTick, 1)
+          await engine.scanEncounters()
+        }
       }
       engine.restoreCapture()
       engine.savedClock = undefined
@@ -194,10 +205,10 @@ export class CampusSimulationEngine {
     this.stateDir = options.stateDir ?? null
     this.personas = new PersonaStore(this.stateDir)
     this.memory = new MemoryStore(this.stateDir, () => this.personas.all())
-    this.world = new WorldStateStore(this.topology, this.stateDir)
+    this.world = new WorldStateStore(this.topology, this.stateDir, () => this.personas.all())
     this.relationships = new RelationshipStore(this.personas.all(), this.stateDir)
     this.config = options.planner instanceof LlmPlanner ? options.planner.client.config :
-      new LlmConfigStore({ stateDir: this.stateDir, env: options.env })
+      new LlmConfigStore({ stateDir: this.stateDir, env: options.env, team: options.team })
     let recordingsDir = options.recordingsDir
     if (recordingsDir === undefined && this.stateDir !== null) {
       recordingsDir = resolve(this.stateDir) === resolve(DEFAULT_STATE_DIR) ? DEFAULT_RECORDINGS_DIR : join(this.stateDir, 'recordings')
@@ -211,11 +222,12 @@ export class CampusSimulationEngine {
     this.recordings = new RecordingStore(recordingsDir ?? null, this.topology.map_hash, () => this.config.secretValues(),
       this.automaticRecording ? resumeId : undefined)
     this.client = options.planner instanceof LlmPlanner ? options.planner.client :
-      new OpenAiCompatibleClient(this.config, { fetchImpl: options.fetchImpl })
+      new OpenAiCompatibleClient(this.config, { fetchImpl: options.team ? teamFetch : options.fetchImpl })
     this.planner = options.planner && 'planDay' in options.planner ? options.planner : new MockPlanner()
     this.sparsePlanner = options.planner && 'planGap' in options.planner ? options.planner :
       options.sparse ? new LlmPlanner(this.client) : undefined
     this.meta = { kernelVersion: KERNEL_VERSION, day: 1, tickInDay: this.initialTick, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY,
+      timetableVersion: TIMETABLE_VERSION,
       running: false, msPerTick: this.baseMs, barrierStatus: 'planning', barrierSummary: '正在校验今日日程' }
     this.students = this.freshStudents()
     this.social = new SocialStore(this.stateDir)
@@ -302,7 +314,7 @@ export class CampusSimulationEngine {
     for (const id of data.awaitingWake) this.awaitingWake.add(id)
     for (const [id, walk] of data.walks) {
       const legs = this.routes.plan(this.routes.locales.get(walk.from)!.arrival_node, this.routes.locales.get(walk.target)!.arrival_node)!
-      this.walks.set(id, { ...walk, legs })
+      this.walks.set(id, { ...walk, legs, minutes: routeMinutes(legs) })
     }
     for (const student of this.students) {
       this.refreshMetadata(student)
@@ -374,6 +386,7 @@ export class CampusSimulationEngine {
     const chats = this.social.activeChatsFor(day)
     return {
       index: this.recordings.active?.frameCount ?? 0, day, tickInDay, weather: this.weather,
+      timetableVersion: this.meta.timetableVersion,
       activities: this.activities(),
       ...(fraction > 0 ? { slotFraction: Math.min(fraction, 1) } : {}),
       students: this.students.map(s => ({ ...s, ...this.positionOf(s, fraction) })),
@@ -466,11 +479,22 @@ export class CampusSimulationEngine {
       const persona = this.personas.update(id, patch)
       this.refreshMetadata(student)
       this.relationships.refreshPersona(persona)
+      if (previous.major !== persona.major) this.world.refreshTimetable()
       if (this.sparsePlanner) {
+        if (previous.major !== persona.major) {
+          const classes = this.getWorldState().timetable.filter(c => c.targetStudentIds.includes(id))
+          student.schedule = student.schedule.filter((step, index) => {
+            if (index <= student.activeStepIndex || step.eventId !== 'attend_class' ||
+                classes.some(c => c.startTick <= step.startTick && step.endTick <= c.endTick)) return true
+            this.memory.cancelStep(id, this.meta.day, step, '专业变更，按新课表重新安排')
+            return false
+          })
+          this.syncMemory(student)
+        }
         // Moving rooms affects future bed reservations. The student finishes any current rest where they are.
         if (previous.dorm !== persona.dorm) {
           student.schedule = student.schedule.filter((step, index) => {
-            if (index <= student.activeStepIndex || step.eventId !== 'sleep_in_dorm' || step.locale === persona.dorm) return true
+            if (index <= student.activeStepIndex || !['sleep_in_dorm', 'practice_hobby'].includes(step.eventId) || step.locale === persona.dorm) return true
             this.memory.cancelStep(id, this.meta.day, step, '换了宿舍，重新安排就寝地点')
             return false
           })
@@ -500,9 +524,9 @@ export class CampusSimulationEngine {
     })
   }
 
-  deleteLlmProvider(id: string) {
+  deleteLlmProvider(id: string, revision?: unknown) {
     return this.enqueue(() => {
-      const config = this.config.removeProvider(id)
+      const config = this.config.removeProvider(id, revision)
       for (const student of this.students) this.refreshMetadata(student)
       this.publishSnapshot()
       return config
@@ -521,9 +545,10 @@ export class CampusSimulationEngine {
   private plannerContext(student: StudentKernelSnapshot, requestedDestination?: string): PlannerContext {
     const { id, name, dorm, hunger, energy } = student
     const currLocale = student.interruptedTrip?.fromLocale ?? student.locale
-    return { day: this.meta.day, currTick: this.meta.tickInDay, currLocale, student: { id, name, dorm, hunger, energy },
+    return { day: this.meta.day, currTick: this.meta.tickInDay, currLocale, student: { id, name, dorm, hunger, energy, major: student.major },
       weather: this.weather, topology: this.topology, requestedDestination, interruptedTrip: student.interruptedTrip,
       goals: structuredClone(student.goals ?? []),
+      hobbies: student.persona?.hobbies,
       activityOptions: structuredClone(student.activityOptions ?? []),
       nearbyAgentIds: this.students.filter(peer => peer.id !== id && !peer.destination && peer.locale === currLocale).map(p => p.id) }
   }
@@ -711,6 +736,7 @@ export class CampusSimulationEngine {
       : option ? (option.action === 'inspect_activity' ? '想去现场确认刚才的线索。' : '有空参加「' + option.title + '」，时间和路程都合适。')
       : goals.length ? '利用这段时间推进「' + goals[0].title + '」。'
       : activity?.eventId === 'attend_class' ? '安排上课并预留路程。'
+      : activity?.eventId === 'practice_hobby' ? '这段空档够回寝室' + hobbyActions[hobbyByDorm[activity.locale]] + '。'
       : activity?.eventId === 'eat_at_canteen' ? (student.hunger >= 75
         ? '饥饿已达 ' + Math.round(student.hunger) + '，赶得上后续安排，先去吃饭。' : '这段时间安排去食堂吃饭。')
       : activity?.eventId === 'sleep_in_dorm' ? '回宿舍休息。'
@@ -968,6 +994,7 @@ export class CampusSimulationEngine {
     if (!event) return
     return { eventId: event.id, startTick: a.startTick, endTick: a.startTick + a.durationSlots,
       slots: a.durationSlots, locale: a.locale, note: a.title, args: { appointment_id: a.id,
+        ...(event.id === 'hobby_together' ? { hobby: hobbyByDorm[a.locale] } : {}),
         partner_id: a.participantIds.find(p => p !== id), ...(event.timing.kind === 'bounded' ? { slots: a.durationSlots } : {}) } }
   }
 
@@ -1053,6 +1080,14 @@ export class CampusSimulationEngine {
   }
 
   private actionBubble(student: StudentKernelSnapshot, step: ScheduleStep) {
+    if (step.eventId === 'practice_hobby') {
+      const lines = {
+        drawing: student.id === 'student_03' ? '叶脉留点白，等底色干。' : '先把窗框的透视找准。',
+        piano: '这一小节放慢一点，先练左手。', gaming: '换个走法试试，应该能过。',
+        sport: student.id === 'student_04' ? '练几组弓步，接球能稳点。' : '先拉伸，小腿放松一下。',
+      }
+      return lines[hobbyByDorm[step.locale]]
+    }
     if (isSpecialOrder(step, this.meta.day)) return '先看看柜台今天供应什么。'
     if (step.eventId === 'join_activity') {
       const item = this.activities().find(a => a.id === step.args.activity_id)
@@ -1075,14 +1110,15 @@ export class CampusSimulationEngine {
     const step = student.schedule[student.activeStepIndex]
     const event = campusEventRegistry.get(step.eventId)!
     this.walks.delete(student.id)
-    student.destination = undefined
+    delete student.destination
     student.route = []
     syncGoals(student, this.meta.day, this.meta.tickInDay)
     if (step.eventId === 'initiate_chat') {
       student.verb = student.status = '留意周围'
       return
     }
-    student.verb = event.visual.verb
+    student.verb = step.eventId === 'practice_hobby' || step.eventId === 'hobby_together'
+      ? hobbyActions[hobbyByDorm[step.locale]] ?? event.visual.verb : event.visual.verb
     student.status = student.verb
     if (this.checkConcert(student)) return
     if (typeof step.args.appointment_id === 'string') {
@@ -1100,7 +1136,7 @@ export class CampusSimulationEngine {
       const target = String(step.args.target_locale)
       const legs = this.routes.plan(this.routes.locales.get(from)!.arrival_node, this.routes.locales.get(target)!.arrival_node)
       if (!legs?.length) throw new Error(`校园路网缺少从${this.localeName(from)}到${this.localeName(target)}的步行路线`)
-      const minutes = legs.reduce((sum, leg) => sum + Math.abs(leg.end - leg.start) * leg.edge.minutes, 0)
+      const minutes = routeMinutes(legs)
       this.walks.set(student.id, { legs, minutes, from, target, totalSlots: trip?.totalSlots ?? step.slots,
         startRatio: trip?.elapsedRatio ?? 0, startTime: step.startTick + fraction, endTick: step.endTick })
       student.destination = target
@@ -1159,8 +1195,8 @@ export class CampusSimulationEngine {
     if (walk) {
       student.locale = walk.target
       student.position = this.pointAt(walk.target)
-      student.interruptedTrip = undefined
-      student.destination = undefined
+      delete student.interruptedTrip
+      delete student.destination
       student.route = []
       this.walks.delete(student.id)
     }
@@ -1173,7 +1209,7 @@ export class CampusSimulationEngine {
     discoverAtFinish(this.environment, student, step, this.meta.day, endTick)
     finishGoals(student, this.meta.day, endTick, step, eventMemory)
     const result = ['join_activity', 'inspect_activity', 'eat_at_canteen', 'dine_together', 'study_in_library',
-      'drink_at_cafe'].includes(step.eventId) ? eventMemory?.summary : undefined
+      'drink_at_cafe', 'practice_hobby', 'attend_class'].includes(step.eventId) ? eventMemory?.summary : undefined
     this.remember(student, step, result ?? (walk ? `已抵达${this.localeName(walk.target)}` : `完成${step.note ?? event.name}`), endTick)
     student.activeStepIndex++
   }

@@ -1,4 +1,5 @@
 import type { StudentPersona } from '../src/shared/students'
+import { hobbyActions, type HobbyId } from '../src/shared/hobbies'
 import type { OpenAiCompatibleClient } from './llm/client'
 import { buildDreamPrompts } from './llm/prompts'
 import { personalView } from './decisions'
@@ -33,6 +34,12 @@ interface Reflection {
 function impression(event: EnvironmentMemory): string | undefined {
   if (event.eventId !== 'class_attendance' && event.details.status !== undefined && event.details.status !== 'completed') return
   switch (event.eventId) {
+    case 'practice_hobby':
+    case 'hobby_together': {
+      const hobby = event.details.hobby
+      if (typeof hobby !== 'string' || !Object.hasOwn(hobbyActions, hobby)) return
+      return '还记得在寝室' + (event.eventId === 'hobby_together' ? '和同学一起' : '') + hobbyActions[hobby as HobbyId] + '的片段'
+    }
     case 'attend_class': return Array.isArray(event.details.courses) && event.details.courses.length
       ? '课堂笔记里好像还留着几句老师的话' : undefined
     case 'dine_together':

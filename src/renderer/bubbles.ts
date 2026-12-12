@@ -54,10 +54,16 @@ export class ThoughtBubbles {
   }
 
   /** 新想法到达 → 冒一个心声泡；已有的泡跟着人走 */
-  syncThoughtBubble(member: RosterMember, x: number, y: number) {
+  syncThoughtBubble(member: RosterMember, x: number, y: number, inView: boolean) {
     this.tracker.observe(member)
     const g = this.groups.get(member.id)
     if (!g) return
+    // 镜头移开时保留气泡的寿命，避免把画面外的心声挤到屏幕边缘。
+    g.style.display = inView ? '' : 'none'
+    if (!inView) {
+      this.places.delete(member.id)
+      return
+    }
     // 横竖各取一个屏幕像素的地图单位：地面倾斜时视口纵向被压扁，气泡按比例拉回
     const screen = this.layer.getScreenCTM()
     const pixel = 1 / Math.abs(screen?.a || 1),
@@ -136,9 +142,20 @@ export class ThoughtBubbles {
       LH = BUBBLE_LINE_H
     const chars = shownChars(line)
     const lines: string[] = []
-    for (let i = 0; i < chars.length; i += BUBBLE_CHARS_PER_LINE) {
-      lines.push(chars.slice(i, i + BUBBLE_CHARS_PER_LINE).join(''))
+    // Balance short replies across lines. Prefer a pause to leaving "。" on its own.
+    while (chars.length > BUBBLE_CHARS_PER_LINE) {
+      const rows = Math.ceil(chars.length / BUBBLE_CHARS_PER_LINE)
+      const mid = Math.ceil(chars.length / rows)
+      const min = Math.max(mid - 2, chars.length - (rows - 1) * BUBBLE_CHARS_PER_LINE)
+      const max = Math.min(mid + 2, BUBBLE_CHARS_PER_LINE)
+      let count = mid
+      for (let cut = min; cut <= max; cut++) {
+        if (/[，。！？、；：…]/.test(chars[cut - 1])) { count = cut; break }
+      }
+      while (count < max && /[，。！？、；：…」”）]/.test(chars[count])) count++
+      lines.push(chars.splice(0, count).join(''))
     }
+    if (chars.length) lines.push(chars.join(''))
     const widest = Math.max(...lines.map((l) => Array.from(l).length), 1)
     const w = widest * F + 60,
       h = lines.length * LH + 40

@@ -1,4 +1,5 @@
 import { SLOT_MINUTES } from '../shared/simContracts'
+import { hobbyActions } from '../shared/hobbies'
 import type { CampusLocale } from '../campusRoutes'
 import { EventRegistry } from '../events/registry'
 import type { EventCategory, EventDefinition, EventEffects, EventParamSpec, EventScope, EventTiming } from '../events/types'
@@ -29,6 +30,7 @@ const effectFields = {
 } as const
 type EffectKey = keyof typeof effectFields
 const poseVerbs: Record<PoseKind, string> = {
+  ...hobbyActions,
   stand: '站立', eat: '吃饭', drink: '喝咖啡', read: '阅读', write: '写作', tend: '整理',
   medic: '包扎', craft: '制作', cook: '做饭', wash: '洗手', carry: '搬运', buy: '购买',
   rest: '歇脚', sleep: '睡觉', play: '演奏', water: '浇花', post: '张贴海报', gaze: '眺望',

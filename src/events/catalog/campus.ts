@@ -1,10 +1,23 @@
 import { defineEvent } from '../registry'
+import { hobbyActivity, hobbyParameter } from './hobbies'
 
 const venues = ['outdoor_sports_field', 'indoor_flower_cafe', 'indoor_library'] as const
 const checkNotice = '请先查看现场信息，核对已知的活动编号、地点和开放时段。'
 
 /** 校园场景专属事件示例（按当前所在地点动态暴露给 LLM） */
 export const campusEvents = [
+  defineEvent({
+    ...hobbyActivity,
+    id: 'practice_hobby',
+    name: '在寝室练习爱好',
+    category: 'solo',
+    description: '课余使用自己寝室里的绘板、钢琴、电竞桌或运动器具。',
+    scope: { kind: 'locales', locales: ['home_*'], maxParticipants: 1 },
+    interruptible: true,
+    parameters: { hobby: hobbyParameter },
+    visual: { verb: '练习爱好', poseHint: 'busy', visualNotes: '学生在自己的设备前练习。' },
+  }),
+
   defineEvent<{ slots: number }>({
     id: 'sleep_in_dorm',
     name: '在宿舍睡觉',
@@ -64,15 +77,15 @@ export const campusEvents = [
     id: 'attend_class',
     name: '在教学楼上课',
     category: 'solo',
-    description: '在教学楼找一张空课桌坐下，听课并记笔记。',
+    description: '按本人课表在教学楼听课，通常一整堂 60 至 90 分钟。',
     scope: {
       kind: 'locales',
       locales: ['indoor_teaching_building'],
       props: ['lecture_desk'],
     },
-    timing: { kind: 'bounded', minSlots: 2, maxSlots: 6 },
+    timing: { kind: 'bounded', minSlots: 2, maxSlots: 9 },
     interruptible: true,
-    effects: { energyDeltaPerSlot: -2.5, hungerDeltaPerSlot: 2 },
+    effects: { energyDeltaPerSlot: -2, hungerDeltaPerSlot: 1.5 },
     visual: {
       verb: '上课',
       poseHint: 'write',

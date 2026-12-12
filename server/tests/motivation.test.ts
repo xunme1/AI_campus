@@ -216,7 +216,7 @@ test('a goal at the edge of a free window leaves time to reach the next course f
   const steps = planFallbackSegment(ctx, [step(eat, dining, 76, 2)], courses)
   assert.ok(steps.some(p => p.eventId === read))
   const last = steps.at(-1)!
-  const course = courses.find(c => c.startTick === 90)!
+  const course = courses.find(c => c.targetStudentIds.includes(s.id) && c.startTick >= ctx.currTick)!
   assert.ok(last.endTick + topology.slots_10min[last.locale][classroom] <= course.startTick)
   const follow = planFallbackSegment({ ...ctx, currTick: last.endTick, currLocale: last.locale }, steps, courses)
   assert.equal(follow.at(-1)?.eventId, 'attend_class')

@@ -1,0 +1,10 @@
+[Unit]
+Description=Reload Jinghu Nginx when the Caddy-managed IP certificate changes
+After=nginx.service
+Requisite=nginx.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/jinghu/site
+ExecStart=/bin/sh /opt/jinghu/current/deploy/check-certificate.sh
+TimeoutStartSec=30

@@ -1,4 +1,5 @@
 import type { CampusTopology } from '../src/campusRoutes'
+import { coursesForDay } from '../src/shared/timetable'
 import { isSpecialOrder } from './environment/interactions'
 import { campusEventRegistry, type EventCheckContext } from '../src/events'
 import type { CampusWeather } from '../src/shared/protocol'
@@ -37,6 +38,9 @@ function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: s
     return { ok: false as const, reason: '双人活动需要先在当面交谈中发出邀请，等对方同意后再加入双方日程。' }
   }
   const check = checkContext(ctx, tick, locale)
+  if (eventId === 'practice_hobby' && locale !== ctx.student.dorm) {
+    return { ok: false as const, reason: '只能在自己的寝室独自练习，去别人寝室需要先获得邀请。' }
+  }
   if (isSpecialOrder({ eventId, args }, ctx.day)) {
     return { ok: false as const, reason: '普通点单暂不支持这个品名，请先到店查看实际菜单。' }
   }
@@ -133,6 +137,10 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
       (step.startTick === 0 || step.endTick === TICKS_PER_DAY)
     // An already reserved chat is checked again against actual occupants when its start time arrives.
     const committed = ctx.committedSteps?.has(submitted)
+    if (!committed && step.eventId === 'attend_class' && !coursesForDay(ctx.day, [ctx.student]).some(course =>
+      course.startTick <= step.startTick && step.endTick <= course.endTick)) {
+      issue(i, 'invalid_event', '请按本人课表安排上课，迟到时只排剩余时长。课外时间可安排自习或休息。')
+    }
     const futureChat = committed && step.startTick > ctx.currTick && step.eventId === 'initiate_chat'
     const anchoredPair = typeof step.args.appointment_id === 'string' && committed
     const existingVisit = step.eventId === 'join_activity' && committed
@@ -143,7 +151,10 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
     if (!result.ok) issue(i, 'invalid_event', result.reason)
     else if (step.args.slots !== undefined && step.args.slots !== step.slots) {
       issue(i, 'slot_mismatch', `args.slots 与起止帧不符。请删除 args.slots，时长将按起止帧自动计算为 ${step.slots} 帧。`)
-    } else if (step.slots !== (overnightFragment ? 1 : result.slots)) {
+    } else if (step.slots !== (overnightFragment ? 1 : result.slots) &&
+        // An older save can have a longer walk reserved. Keep its existing
+        // arrival time. Newly proposed steps still use exact costs.
+        !(committed && step.eventId === 'move_to' && step.slots > result.slots)) {
       issue(i, 'slot_mismatch', `${step.eventId} 从 ${locale} 开始应耗时 ${result.slots} 帧，收到 ${step.slots}。请调整结束帧和后续起止帧。`)
     }
 
@@ -242,9 +253,13 @@ export function repairSchedule(ctx: ScheduleParams): ScheduleStep[] {
       const desired = Number.isFinite(step.slots) ? Math.round(step.slots) : minSlots
       args.slots = Math.min(maxSlots, TICKS_PER_DAY - earliest, Math.max(minSlots, desired))
     }
-    // Activities may not have opened at the earliest possible arrival.
-    const planned = def.id === 'join_activity' && Number.isInteger(step.startTick)
-      ? Math.max(earliest, step.startTick) : earliest
+    // Late arrival shortens the class. Never move the bell or invent a lesson.
+    const planned = Number.isInteger(step.startTick) ? Math.max(earliest, step.startTick) : earliest
+    if (def.id === 'attend_class') {
+      const course = coursesForDay(ctx.day, [ctx.student]).find(c => c.startTick <= planned && planned < c.endTick)
+      if (!course) continue
+      args.slots = Math.min(Number(args.slots), course.endTick - planned)
+    }
     const call = checkCall(ctx, planned, target, def.id, args)
     if (!call.ok || planned + call.slots > TICKS_PER_DAY) continue
     if (Number.isInteger(step.startTick) && step.startTick > earliest && step.startTick + call.slots <= TICKS_PER_DAY) {
@@ -279,12 +294,13 @@ export async function runValidationBarrier(world: BarrierWorld, agentIds: readon
     const { id, name, dorm, hunger, energy } = student
     const currLocale = student.interruptedTrip?.fromLocale ?? student.locale
     const ctx: PlannerContext = {
-      student: { id, name, dorm, hunger, energy }, day: world.meta.day, currTick: world.meta.tickInDay,
+      student: { id, name, dorm, hunger, energy, major: student.major }, day: world.meta.day, currTick: world.meta.tickInDay,
       currLocale, weather: world.weather, topology: world.topology,
       interruptedTrip: student.interruptedTrip && { ...student.interruptedTrip },
       nearbyAgentIds: world.students.filter(other => other.id !== id && other.locale === currLocale && !other.destination).map(other => other.id),
       requestedDestination: world.requestedDestination,
       activityOptions: student.activityOptions && structuredClone(student.activityOptions),
+      hobbies: student.persona?.hobbies,
     }
     let errors: ValidationIssue[] | undefined
     let schedule: ScheduleStep[] = []

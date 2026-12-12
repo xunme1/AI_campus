@@ -6,7 +6,8 @@ import { test, type TestContext } from 'node:test'
 import { CampusRoutes } from '../../src/campusRoutes'
 import { ReplayCampusBridge } from '../../src/replayCampusBridge'
 import type { CampusWorldFrame } from '../../src/shared/protocol'
-import { inflateRecording } from '../../src/shared/recordingCodec'
+import { compactRecording, inflateRecording } from '../../src/shared/recordingCodec'
+import { TIMETABLE_VERSION } from '../../src/shared/timetable'
 import type { CampusRecording, StoredCampusRecording } from '../../src/shared/recordingContracts'
 import { BASE_MS_PER_TICK, type ServerToClientMsg } from '../../src/shared/simContracts'
 import { defaultPersonas } from '../../src/shared/students'
@@ -358,6 +359,41 @@ function manualAnimationClock() {
     },
   }
 }
+
+test('old walk minutes preserve route progress in v1/v2, and only new frames advertise a weekly timetable', async t => {
+  const engine = await fixture(t)
+  const recording = await engine.startRecording()
+  await engine.stepTick()
+  await engine.stopRecording()
+  const data = engine.recordings.get(recording.id)
+  const latest = inflateRecording(compactRecording(data))
+  assert.equal(latest.frames[0].timetableVersion, TIMETABLE_VERSION)
+  const walk = data.frames[0].walks[0]
+  const routes = new CampusRoutes(engine.topology)
+  const path = routes.plan(routes.locales.get(walk.from)!.arrival_node, routes.locales.get(walk.target)!.arrival_node)!
+  const legacy = structuredClone(data)
+  for (const frame of legacy.frames) {
+    delete frame.timetableVersion
+    for (const trip of frame.walks) {
+      trip.minutes *= 2
+      trip.totalSlots *= 2
+      trip.endTick += trip.totalSlots / 2
+    }
+  }
+  for (const old of [legacy, inflateRecording(compactRecording(legacy))]) {
+    const clock = manualAnimationClock()
+    const replay = new ReplayCampusBridge(old, engine.topology, clock)
+    t.after(() => replay.dispose())
+    let view!: CampusWorldFrame
+    replay.subscribe(frame => { view = frame })
+    replay.subscribeMeta(meta => assert.equal(meta.timetableVersion, undefined))
+    replay.play()
+    clock.advance(BASE_MS_PER_TICK / 2)
+    const expected = routes.sample(path, walk.minutes * 0.5 / (2 * walk.totalSlots))!
+    const [x, y] = view.students.find(s => s.id === walk.studentId)!.position
+    assert.ok(Math.hypot(x - expected.position[0], y - expected.position[1]) < 1e-8)
+  }
+})
 
 test('replay walks along the live geometry, cycles speakers at every speed and seeks the scene and handbook together', async t => {
   const engine = await fixture(t)

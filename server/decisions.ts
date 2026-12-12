@@ -65,7 +65,8 @@ export function currentContext(memory: MemoryStore, s: StudentKernelSnapshot, da
     facts.push('今天 ' + when(meal.tick) + ' 已吃完' + period + dish + '。' +
       (justAte ? '刚用过餐，不要重复安排或说自己还没吃。' : ''))
   }
-  const last = events.find(e => ['study_in_library', 'drink_at_cafe', 'jog_at_sports_field', 'join_activity'].includes(e.eventId)
+  const last = events.find(e => ['study_in_library', 'drink_at_cafe', 'jog_at_sports_field', 'join_activity', 'practice_hobby'].includes(e.eventId)
+    || e.eventId === 'hobby_together' && e.details.status === 'completed'
     || e.eventId === 'attend_class' && Array.isArray(e.details.courses) && e.details.courses.length)
   if (last) facts.push('今天 ' + when(last.tick) + ' 的实际经历：' + last.summary.replace(/\s+/g, ' ').slice(0, 90))
   return { text: personalView(memory, s.id).mask(facts.join(' ')), justAte, mealEndTick: meal?.tick }

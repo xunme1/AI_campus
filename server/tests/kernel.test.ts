@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import type { CampusTopology, Point } from '../../src/campusRoutes'
 import { LocalCampusBridge, type CampusWorldFrame } from '../../src/campusBridge'
 import { campusEventRegistry } from '../../src/events'
+import { hobbyActions, hobbyByDorm } from '../../src/shared/hobbies'
 import { placeName, separateFeet, type Rect } from '../../src/renderer/placement'
 import type { MapDocument } from '../../src/shared/mapDocument'
 import {
@@ -35,7 +36,7 @@ function assertValid(context: PlannerContext, schedule: ScheduleStep[]) {
 test('catalog timings and every move cost use the shared ten-minute clock', () => {
   assert.equal(SLOT_MINUTES * TICKS_PER_DAY, 24 * 60)
   for (const [id, minSlots, maxSlots] of [
-    ['sleep_in_dorm', 2, 54], ['study_in_library', 2, 12], ['attend_class', 2, 6], ['drink_at_cafe', 1, 4],
+    ['sleep_in_dorm', 2, 54], ['study_in_library', 2, 12], ['attend_class', 2, 9], ['drink_at_cafe', 1, 4],
     ['jog_at_sports_field', 2, 6], ['idle', 1, 6], ['initiate_chat', 1, 4],
   ] as const) {
     assert.deepEqual(campusEventRegistry.get(id)?.timing, { kind: 'bounded', minSlots, maxSlots })
@@ -95,7 +96,7 @@ test('dry-run reports the offending step and a Chinese correction', async t => {
 test('repair inserts a missing walk, preserves the intended visit, clamps a duration and fills the day', () => {
   const library = 'indoor_library'
   const start = { ...ctx, currTick: 102 }
-  const schedule = [step(105, 40, library, 'study_in_library', { slots: 40, topic: '城市设计' })]
+  const schedule = [step(start.currTick + topology.slots_10min[dorm][library], 40, library, 'study_in_library', { slots: 40, topic: '城市设计' })]
   const repaired = repairSchedule({ ...start, schedule })
   assertValid(start, repaired)
   assert.deepEqual(repaired, repairSchedule({ ...start, schedule }))
@@ -233,7 +234,8 @@ test('288 deterministic ticks across two full days, all six students', async () 
       for (const s of engine.students) {
         const action = s.schedule[s.activeStepIndex]
         assert.ok(action.startTick <= tick && tick < action.endTick)
-        assert.equal(s.verb, campusEventRegistry.get(action.eventId)?.visual.verb)
+        assert.equal(s.verb, action.eventId === 'practice_hobby' ? hobbyActions[hobbyByDorm[s.dorm]] :
+          campusEventRegistry.get(action.eventId)?.visual.verb)
         visited.get(s.id)!.add(s.locale)
       }
       await Promise.all([engine.stepTick(), replay.stepTick()])
@@ -376,7 +378,9 @@ test('a two-slot walk started between ticks can resume its final slot before mid
   await engine.play()
   now += 800
   await engine.pause()
-  await engine.dispatch({ type: 'move', agentId: 'student_01', destination: 'home_02' })
+  const destination = 'home_06'
+  assert.equal(topology.slots_10min[dorm][destination], 2)
+  await engine.dispatch({ type: 'move', agentId: 'student_01', destination })
   await engine.stepTick()
   await engine.interruptAgent('student_01', '接电话')
   assert.equal(engine.students[0].interruptedTrip?.remainingSlots, 1)
@@ -385,7 +389,7 @@ test('a two-slot walk started between ticks can resume its final slot before mid
   await engine.stepTick()
   assert.equal(engine.meta.day, 2)
   assert.equal(engine.meta.tickInDay, 0)
-  assert.equal(engine.students[0].locale, 'home_02')
+  assert.equal(engine.students[0].locale, destination)
 })
 
 const seatedRooms = [

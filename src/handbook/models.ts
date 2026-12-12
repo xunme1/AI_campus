@@ -5,7 +5,6 @@ import type { WebSocketCampusBridge } from '../wsCampusBridge'
 import { element, errorText, labelled, providerOptions } from './controls'
 
 type Provider = PublicLlmConfig['providers'][number]
-type ProviderDraft = Provider & { apiKey?: string }
 
 export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConfig) => void) {
   const dialog = element<HTMLDialogElement>('model-dialog')
@@ -13,13 +12,21 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
   const list = element('provider-list')
   const bindings = element('model-bindings')
   const controls = element<HTMLFieldSetElement>('model-controls')
+  const concurrency = element<HTMLInputElement>('model-concurrency')
   const save = element<HTMLButtonElement>('save-models')
   const status = element('model-feedback')
   const options = { signal }
   let remote: WebSocketCampusBridge | undefined
   let students: readonly StudentFrame[] = []
   let config: PublicLlmConfig | undefined
-  let providers: ProviderDraft[] = []
+  let providers: Provider[] = []
+  // Only read the password fields when sending the update. Drafts never hold credentials.
+  const keyFields = new Map<Provider, HTMLInputElement>()
+  function forgetKey(provider: Provider) {
+    const field = keyFields.get(provider)
+    if (field) field.value = ''
+    keyFields.delete(provider)
+  }
   let persistedIds = new Set<string>()
   let session = 0
   const stats = element<HTMLDetailsElement>('model-stats')
@@ -80,26 +87,59 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
       ...students.map(s => select(s.name, s.id, config!.studentProviders[s.id] ?? '', '跟随默认服务')))
   }
 
-  function providerEditor(provider: ProviderDraft, expanded = false) {
+  function providerEditor(provider: Provider, expanded = false) {
+    const shared = !!remote?.team
+    const original = provider.baseUrl
     const details = document.createElement('details')
     details.open = expanded
     const summary = document.createElement('summary')
     summary.textContent = provider.name || '新服务'
     const fields = document.createElement('div')
     fields.className = 'provider-fields'
+    function validateAddress(address: HTMLInputElement) {
+      if (!shared) return
+      let url: URL | undefined
+      try { url = new URL(address.value) } catch { /* Native URL validation handles incomplete input. */ }
+      const ok = url?.protocol === 'https:' && !url.port && !url.username && !url.password && !url.search && !url.hash
+      address.setCustomValidity(url && !ok ? '请输入 HTTPS 地址，使用 443 端口，不含登录信息、参数或片段。' : '')
+      const field = keyFields.get(provider)
+      if (!field) return
+      // A draft typed for the previous endpoint must not be sent to a different service.
+      if (field.value) {
+        field.value = ''
+        field.setCustomValidity('')
+      }
+      field.required = !provider.hasApiKey || original !== url?.href.replace(/\/+$/, '')
+      field.placeholder = field.required ? '请输入此地址对应的密钥（至少 8 位）' : '已配置（留空沿用）'
+    }
     for (const [key, title] of [
       ['name', '服务名称'], ['model', '模型名称'], ['baseUrl', '接口地址'], ['apiKey', 'API 密钥'],
     ] as const) {
       const input = document.createElement('input')
       input.type = key === 'apiKey' ? 'password' : key === 'baseUrl' ? 'url' : 'text'
-      input.autocomplete = key === 'apiKey' ? 'new-password' : 'off'
+      input.autocomplete = 'off'
       input.required = key !== 'apiKey'
-      input.value = provider[key] ?? ''
-      if (key === 'apiKey') input.placeholder = provider.hasApiKey ? provider.apiKeyPreview + '（留空保留）' : '本地无密钥服务可留空'
-      if (key === 'baseUrl') input.placeholder = 'http://127.0.0.1:11434/v1'
+      if (key === 'apiKey') {
+        input.spellcheck = false
+        input.autocapitalize = 'none'
+        input.setAttribute('autocorrect', 'off')
+        input.placeholder = provider.hasApiKey ? provider.apiKeyPreview + '（留空保留）' : '本地无密钥服务可留空'
+        if (shared) {
+          input.minLength = 8
+          input.maxLength = 2048
+        }
+        keyFields.set(provider, input)
+      } else {
+        input.value = provider[key]
+      }
+      if (key === 'baseUrl') input.placeholder = shared ? 'https://api.example.com/v1' : 'http://127.0.0.1:11434/v1'
       input.addEventListener('input', () => {
-        if (key === 'apiKey' && !input.value) delete provider.apiKey
-        else provider[key] = input.value
+        if (key === 'apiKey') {
+          input.setCustomValidity(shared && input.value && input.value.trim().length < 8 ? '密钥至少 8 位。' : '')
+          return
+        }
+        provider[key] = input.value
+        if (key === 'baseUrl') validateAddress(input)
         if (key === 'name') {
           summary.textContent = provider.name || '新服务'
           renderBindings()
@@ -110,6 +150,7 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
       if (key === 'baseUrl' || key === 'apiKey') label.className = 'wide'
       fields.append(label)
     }
+    validateAddress(fields.querySelector<HTMLInputElement>('input[type=url]')!)
     const actions = document.createElement('div')
     actions.className = 'provider-actions wide'
     const remove = document.createElement('button')
@@ -119,6 +160,7 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
     remove.addEventListener('click', async () => {
       if (!config) return
       if (!persistedIds.has(provider.id)) {
+        forgetKey(provider)
         providers = providers.filter(item => item.id !== provider.id)
         unbindProvider(provider.id)
         details.remove()
@@ -131,8 +173,11 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
       controls.disabled = save.disabled = true
       status.textContent = '正在删除服务…'
       try {
-        const result = await remote.request<PublicLlmConfig>('/api/llm/providers/' + encodeURIComponent(provider.id), 'DELETE')
+        const result = await remote.request<PublicLlmConfig>('/api/llm/providers/' + encodeURIComponent(provider.id), 'DELETE',
+          shared ? { revision: config.revision } : undefined)
         if (current !== session) return
+        if (shared) config.revision = result.revision
+        forgetKey(provider)
         persistedIds = new Set(result.providers.map(item => item.id))
         providers = providers.filter(item => item.id !== provider.id)
         unbindProvider(provider.id)
@@ -155,6 +200,8 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
   async function open() {
     if (!remote?.connected) return
     const current = ++session
+    element('model-team-hint').hidden = element('model-limit').hidden = concurrency.disabled = !remote.team
+    concurrency.required = !!remote.team
     controls.disabled = save.disabled = true
     status.textContent = '读取配置中…'
     dialog.showModal()
@@ -162,6 +209,7 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
       const next = await remote.request<PublicLlmConfig>('/api/llm/config')
       if (current !== session) return
       config = next
+      concurrency.value = String(next.maxConcurrency)
       providers = next.providers.map(item => ({ ...item }))
       persistedIds = new Set(next.providers.map(item => item.id))
       list.replaceChildren(...providers.map(p => providerEditor(p)))
@@ -175,16 +223,22 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
 
   element('open-model-settings').addEventListener('click', open, options)
   element('close-model-dialog').addEventListener('click', () => dialog.close(), options)
-  dialog.addEventListener('close', () => {
+  function clearDrafts() {
     session++
+    for (const provider of keyFields.keys()) forgetKey(provider)
     stats.open = false
     rows.replaceChildren()
+    concurrency.value = ''
+    status.textContent = ''
     providers = []
     persistedIds = new Set()
     config = undefined
     list.replaceChildren()
     bindings.replaceChildren()
-  }, options)
+  }
+  dialog.addEventListener('close', clearDrafts, options)
+  signal.addEventListener('abort', clearDrafts, { once: true })
+  window.addEventListener('pagehide', () => { if (dialog.open) dialog.close() }, options)
   element('add-provider').addEventListener('click', () => {
     const provider = { id: crypto.randomUUID(), name: '', model: '', baseUrl: '', hasApiKey: false, apiKeyPreview: '' }
     providers.push(provider)
@@ -200,7 +254,14 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
     controls.disabled = save.disabled = true
     status.textContent = '正在保存…'
     try {
-      const result = await remote.request<PublicLlmConfig>('/api/llm/config', 'PUT', { ...config, providers })
+      if (remote.team) config.maxConcurrency = concurrency.valueAsNumber
+      const result = await remote.request<PublicLlmConfig>('/api/llm/config', 'PUT', {
+        ...config,
+        providers: providers.map(provider => {
+          const apiKey = keyFields.get(provider)?.value
+          return apiKey ? { ...provider, apiKey } : provider
+        }),
+      })
       if (current !== session) return
       saved(result)
       dialog.close()

@@ -70,6 +70,7 @@ function decodeArray<T>(prev: readonly T[] | undefined, encoded: T[] | SparseArr
 export function compactFrame(frame: RecordedTickFrame, prev?: RecordedTickFrame): CompactTickFrame {
   const out: CompactTickFrame = {
     index: frame.index,
+    ...(frame.timetableVersion !== undefined && { timetableVersion: frame.timetableVersion }),
     day: frame.day,
     tickInDay: frame.tickInDay,
     ...(frame.slotFraction !== undefined ? { slotFraction: frame.slotFraction } : {}),
@@ -208,6 +209,7 @@ export function inflateFrame(compact: CompactTickFrame, prev?: RecordedTickFrame
 
   return {
     index: compact.index,
+    ...(compact.timetableVersion !== undefined && { timetableVersion: compact.timetableVersion }),
     day: compact.day,
     tickInDay: compact.tickInDay,
     ...(compact.slotFraction !== undefined ? { slotFraction: compact.slotFraction } : {}),

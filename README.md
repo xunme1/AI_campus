@@ -52,9 +52,15 @@ The server loads `llm-config.json` from the state directory on startup. Saved se
 
 Run `pnpm test:kernel` for the Stage 1 and Stage 2 suites, including provider routing with mocked network requests and persistence in isolated state directories. Run `pnpm typecheck` for both client and server and `pnpm build` for the static viewer. Serve `dist/` at the web root or inspect it with `pnpm preview`.
 
+## Team deployment
+
+Off-loopback browsers require the authenticated HTTPS site, a same-origin session and WSS at `/ws`. Serve only the built viewer from `dist/`. See the [deployment notes](./deploy/README.md) for the Nginx ingress, private kernel socket and systemd units. Team members share simulation controls, model settings and recordings. Replay and camera controls stay local to each tab. Stored API keys are write-only in the web interface.
+
 ## Explore
 
-Drag with the left mouse button to pan, scroll to zoom, and drag with the right button to rotate or tilt. Hover over a roof to see the furnished room. Select **街区** to explore the surrounding city and **居中** to return to campus. The south and west gates in `src/renderer/cityLayout.ts` line up with the existing path network. Off-campus areas are currently scenery only.
+Drag with the left mouse button to pan, scroll to zoom, and drag with the right button to rotate or tilt. Hover over a campus roof to see the furnished room.
+
+Select **街区** for a city overview, then choose a neighborhood to frame it. The south gate faces a shopping plaza and a food street. A park and sports courts sit west of campus, office towers to the north, and apartments to the east. Press `Esc` to hide the shortcuts or **居中** to return to campus. Off-campus areas are currently scenery only. Block boundaries, street entrances and two apartment lobby locations are defined in `src/renderer/cityLayout.ts`.
 
 Select a student to follow them. **取消跟随** frees the camera while keeping the student selected. Choose a destination to preview walking time and press **前往** to start walking. **气泡** shows a message over the selected student. The offline demo also has a time slider for exploring the lighting.
 
@@ -62,7 +68,11 @@ Select a student to follow them. **取消跟随** frees the camera while keeping
 
 The checked-in `public/campus_map.json` contains the sealed scene document. `public/campus_topology.json` supplies named destinations, their arrival nodes and props, an undirected walking graph, and three locale-to-locale matrices. Both files use the same map identity and content hash. Edge polylines and graph node positions use unfolded map coordinates, including indoor doors.
 
-Look up `minutes[origin][destination]` for shortest walking time. `slots_5min` and `slots_10min` give the count of discrete ticks, rounded up once for the complete trip. A trip to the same locale takes zero ticks. Physical road lengths use the upstream map scale of 144 map units per walking minute. Door passages use their explicit graph cost.
+Look up `minutes[origin][destination]` for shortest walking time. `slots_5min` and `slots_10min` give the count of discrete ticks, rounded up once for the complete trip. A trip to the same locale takes zero ticks. Campus roads, doors and indoor aisles use half the original town travel times. Of 105 distinct pairs, 49 take one ten-minute tick, 55 take two, and one takes three.
+
+## Weekly timetable and dorm hobbies
+
+With the kernel connected, open **日程 → 周课表** to compare the six students' nine weekly classes, rooms and instructors. Weekends are free. Each dorm has an easel, gaming desk, digital piano or exercise equipment. Students can practice alone or invite a classmate after talking about that hobby. The simulation checks consent, travel, both timetables and quiet hours. See the [timing reference](docs/周课表、爱好与时间片.md) for the full event list.
 
 To change the layout, edit `scripts/build-campus-map.mjs`. Regeneration uses the sibling `../my_ai_town/` checkout for the map builder, document sealer, furniture templates and library book titles. The committed JSON is sufficient for development, builds and deployment.
 

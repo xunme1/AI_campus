@@ -1,4 +1,5 @@
 import { defineEvent } from '../registry'
+import { hobbyActivity, hobbyParameter } from './hobbies'
 import { TICKS_PER_DAY } from '../../shared/simContracts'
 
 const pairScope = { kind: 'locales', minParticipants: 2, maxParticipants: 2 } as const
@@ -9,6 +10,18 @@ const appointmentParams = {
 
 /** 双人偶遇与多人邀约/派对事件模板 */
 export const socialEvents = [
+  defineEvent({
+    ...hobbyActivity,
+    id: 'hobby_together',
+    name: '一起体验爱好',
+    category: 'social',
+    description: '聊到具体爱好后，邀请同学来自己的寝室一起画画、弹琴、玩游戏或锻炼。',
+    scope: { ...pairScope, locales: ['home_*'] },
+    interruptible: false,
+    parameters: { ...appointmentParams, hobby: hobbyParameter },
+    visual: { verb: '一起练习', poseHint: 'busy', visualNotes: '两人在邀请人的设备旁一同活动。' },
+  }),
+
   defineEvent<{ slots: number; target_id: string; opening_line: string; max_slots: number }>({
     id: 'initiate_chat',
     name: '向在场同学搭话',

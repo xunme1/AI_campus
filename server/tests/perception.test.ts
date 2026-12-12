@@ -167,6 +167,13 @@ test('歌会取消只在现场或阅读公告后得知，晴天不复场、次�
   assert.equal(activitiesAt(state, 13, 114).find(a => a.locale === field)?.phase, 'live')
 })
 
+// Keep the arrival tied to the performance, even if the route duration changes.
+function arriveAtField(cursor: ScheduleCursor, arrivalTick: number) {
+  const cost = cursor.ctx.topology.slots_10min[cursor.locale][field]
+  cursor.fillUntil(arrivalTick - cost)
+  cursor.moveTo(field)
+}
+
 test('模型在下次规划时才获得本人的线索，核实后可参加；重启、回放、重置一致', async t => {
   const stateDir = dayDir(t, 6)
   const prompts: { tick: number; text: string; id: string }[] = []
@@ -174,7 +181,7 @@ test('模型在下次规划时才获得本人的线索，核实后可参加；�
     prompts.push({ tick: input.currTick, text: buildPlanningPrompt(input), id: input.student.id })
     const c = new ScheduleCursor(input)
     if (input.student.id !== 'student_01') c.fillUntil(130)
-    else if (input.currLocale !== field) c.moveTo(field)
+    else if (input.currLocale !== field) arriveAtField(c, 114)
     else if (input.currTick === 114) c.append('inspect_activity', {})
     else if (input.currTick === 115) c.append('join_activity', { slots: 2, activity_id: input.activityOptions?.[0]?.id })
     else c.fillUntil(130)
@@ -191,6 +198,7 @@ test('模型在下次规划时才获得本人的线索，核实后可参加；�
   assert.ok(e.getWorldState().bulletinBoards.plaza_bulletin_board.some(p => p.title.includes('歌会')))
   assert.ok(prompts.every(p => !/周末草坪歌会|stage-1|桂花生椰拿铁|join_activity/.test(p.text)))
   for (let i = 0; i < 3; i++) await e.stepTick()
+  assert.equal(e.students[0].destination, field)
   assert.equal(plans().length, 1)
   await e.stepTick()
   const arrival = plans().at(-1)!
@@ -243,7 +251,7 @@ test('演出途中降雨时在场学生立即获知，取消状态在重启、�
   const plan: SparsePlannerPort['planGap'] = async (input, execute) => {
     const cursor = new ScheduleCursor(input)
     if (input.student.id !== 'student_01') cursor.fillUntil(130)
-    else if (input.currLocale !== field) cursor.moveTo(field)
+    else if (input.currLocale !== field) arriveAtField(cursor, 113)
     else if (input.currTick === 113) cursor.append('inspect_activity', {})
     else if (input.currTick === 114) cursor.append('join_activity', { activity_id: input.activityOptions?.[0]?.id, slots: 3 })
     else cursor.fillUntil(130)

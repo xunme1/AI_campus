@@ -15,9 +15,62 @@ export interface CityLayout {
   zStreets: number[]
   grounds: { left: number; right: number; north: number; south: number }
   gates: CampusGate[]
+  districts: CityDistrict[]
 }
 export const ROAD_RADIUS = 102
 export const SIDEWALK = 96
+export const CITY_BLOCK = 1440
+
+// These identifiers and thresholds belong to the scenery only. They are deliberately
+// independent of real destinations, which require a new signed map and travel costs.
+export const districtNames = {
+  plaza: '镜湖里',
+  market: '南门食集',
+  park: '栖霞公园',
+  courts: '邻里球场',
+  offices: '云帆中心',
+  homes: '梧桐公寓',
+} as const
+export type DistrictId = keyof typeof districtNames
+
+/** Local coordinates relative to the centre of the residential block. One
+ * address per lobby, independent of render order, floors and occupants. */
+export const apartmentEntrances = [
+  { id: 'wutong_01', name: '梧桐公寓 1 号楼', x: -243, z: -216 },
+  { id: 'wutong_02', name: '梧桐公寓 2 号楼', x: 243, z: -96 },
+] as const
+
+export interface CityDistrict {
+  id: DistrictId
+  x: number
+  z: number
+  width: number
+  depth: number
+  entrances: { side: 'north' | 'south' | 'east' | 'west'; x: number; z: number }[]
+}
+
+function districts(xs: number[], zs: number[]): CityDistrict[] {
+  const result: CityDistrict[] = []
+  const pad = ROAD_RADIUS + SIDEWALK
+  function plot(id: DistrictId, x0: number, x1: number, z0: number, z1: number,
+    ...sides: CityDistrict['entrances'][number]['side'][]) {
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2
+    const width = x1 - x0 - 2 * pad, depth = z1 - z0 - 2 * pad
+    const entrances = sides.map(side => ({
+      side, x: x + (side === 'east' ? width / 2 : side === 'west' ? -width / 2 : 0),
+      z: z + (side === 'south' ? depth / 2 : side === 'north' ? -depth / 2 : 0),
+    }))
+    result.push({ id, x, z, width, depth, entrances })
+  }
+  const west = xs[0], east = xs.at(-1)!, south = zs.at(-1)!
+  plot('plaza', xs[1], xs[2], south, south + CITY_BLOCK, 'south', 'east')
+  plot('market', xs[2], xs[3], south, south + CITY_BLOCK, 'north', 'south')
+  plot('park', west - CITY_BLOCK, west, zs[0], zs[1], 'south', 'east')
+  plot('courts', west - CITY_BLOCK, west, zs[1], zs[2], 'east', 'south')
+  plot('offices', xs[2], xs[3], zs[0] - CITY_BLOCK, zs[0], 'south')
+  plot('homes', east, east + CITY_BLOCK, zs[0], zs[1], 'south', 'west')
+  return result
+}
 
 export function campusCity(atlas: Atlas): CityLayout {
   const { width, height } = atlas.canvas
@@ -35,7 +88,7 @@ export function campusCity(atlas: Atlas): CityLayout {
     north: zStreets[0] + inset, south: zStreets.at(-1)! - inset,
   }
   return {
-    xStreets, zStreets, grounds,
+    xStreets, zStreets, grounds, districts: districts(xStreets, zStreets),
     gates: [
       { id: 'south', nodeId: south.id, path: [south.x, south.y], threshold: [south.x, grounds.south],
         crossing: [south.x, zStreets.at(-1)!] },

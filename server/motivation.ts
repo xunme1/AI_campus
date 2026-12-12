@@ -1,5 +1,6 @@
 import type { KnownFact, ScheduleStep, StudentGoal, StudentKernelSnapshot as Student } from '../src/shared/simContracts'
 import { logDecision } from './decisions'
+import { hobbyActions, hobbyByDorm, hobbyFromText, interestsOf } from '../src/shared/hobbies'
 import { currentActivity, venues } from './environment/calendar'
 import { hearActivity } from './environment/perception'
 import type { EnvironmentMemory } from './memoryStore'
@@ -32,6 +33,13 @@ const interests: [RegExp, Objective][] = [
 function primary(s: Student, day: number, wishes: string[]) {
   if (s.energy <= 20) return { eventId: 'drink_at_cafe', locale: 'indoor_flower_cafe',
     title: '找个空档去花房咖啡厅歇一会儿', reason: '最近有些疲惫，今天想给自己留点休息时间。' }
+  const hobby = hobbyByDorm[s.dorm]
+  if (hobby && interestsOf(s.persona).includes(hobby)) {
+    const wish = wishes.some(text => hobbyFromText(text) === hobby)
+    const freeDay = (day - 1) % 7 === 5 + Number(s.id.slice(-2)) % 2
+    if (wish || freeDay) return { eventId: 'practice_hobby', args: { hobby }, locale: s.dorm,
+      title: '找时间在寝室' + hobbyActions[hobby], reason: wish ? '昨晚还惦记着这件事。' : '周末没有课，想给喜欢的事情留点时间。' }
+  }
   const clues = [
     ['昨晚还惦记着', wishes.join(' ')], ['最近在关注', s.persona?.bio],
     ['平时喜欢', s.persona?.hobbies.join(' ')], ['专业方向涉及', s.major],
@@ -181,6 +189,7 @@ export function receiveFact(s: Student, day: number, tick: number, fact: KnownFa
 function matches(goal: StudentGoal, step: ScheduleStep) {
   const same = goal.eventId === step.eventId || goal.eventId === meal && step.eventId === 'dine_together'
   return same && goal.locale === step.locale &&
+    (!goal.args?.hobby || step.args.hobby === goal.args.hobby) &&
     (!goal.args?.topic || String(step.args.topic ?? '').includes(goal.args.topic))
 }
 
@@ -215,6 +224,7 @@ export function finishGoals(s: Student, day: number, tick: number, step: Schedul
     const confirmation = observed.find(fact => fact.id === goal.factId)
     if (goal.factId && !goal.args?.topic && !confirmation) continue
     if (goal.eventId === meal && !event.details.dish) continue
+    if (goal.args?.hobby && event.details.hobby !== goal.args.hobby) continue
     if (goal.args?.topic && !String(event.details.topic ?? '').includes(goal.args.topic)) continue
     if (goal.eventId === study && !goal.args?.topic && !event.details.book) continue
     goal.status = 'completed'

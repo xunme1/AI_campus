@@ -5,6 +5,7 @@ export const POSE_KINDS = [
   'stand', 'eat', 'drink', 'read', 'write', 'tend', 'medic', 'craft',
   'cook', 'wash', 'carry', 'buy', 'rest', 'sleep', 'play', 'water',
   'post', 'gaze', 'knit', 'busy', 'belly', 'cover', 'sitGround', 'lie',
+  'drawing', 'piano', 'gaming', 'sport',
 ] as const satisfies readonly PoseKind[]
 
 /** Render the same expression in the inspector, clipboard and editable TypeScript catalog. */

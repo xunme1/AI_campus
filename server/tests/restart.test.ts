@@ -20,15 +20,16 @@ test('restart resumes a walk, persona, and dialogue at the saved clock boundary'
   await engine.updatePersona(student.id, { customNotes: '去食堂看看新菜。' })
   await engine.recordDialogue(student.id, { day: 1, tick: 45, locale: student.locale, peerIds: [peer.id],
     summary: '约了周末吃饭', lines: ['周末一起去二号窗口吧。'] })
-  assert.ok(student.destination)
+  const target = student.destination
+  assert.ok(target)
   await engine.stepTick()
+  assert.equal(student.destination, target)
   const restored = await CampusSimulationEngine.create(options)
   t.after(() => restored.dispose())
   assert.equal(restored.meta.tickInDay, 46)
   assert.deepEqual(restored.snapshot().students, engine.snapshot().students)
   assert.deepEqual(restored.getStudentMemory(student.id), engine.getStudentMemory(student.id))
   assert.ok(!('archivedDays' in restored.getStudentMemory(student.id)))
-  const target = student.destination
   while (restored.students[0].destination === target) await restored.stepTick()
   assert.equal(restored.students[0].locale, target)
 })

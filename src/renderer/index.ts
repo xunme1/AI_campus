@@ -6,12 +6,13 @@ import { el } from 'town-shared/svg'
 import { ThoughtBubbles } from './bubbles'
 import { MapCamera } from './camera'
 import { overlaps, placeName, type Rect } from './placement'
-import { OUTDOOR_SPACE, PIXEL, roomPoint } from './grid'
+import { OUTDOOR_SPACE, PIXEL } from './grid'
+import { campusProps } from './campusProps'
 import { DEFAULT_PITCH, PITCH_MAX } from './hd2d/layout'
 import type { PropPlacement } from './hd2d/props'
 import type { HdScene } from './hd2d/scene'
 import { OY, VILLAGER_HALF, VILLAGER_HEIGHT, VILLAGER_SCALE, villagerPortrait } from './hd2d/villagerSprite'
-import { campusCity } from './cityLayout'
+import { campusCity, type CityLayout, type DistrictId } from './cityLayout'
 import { groundOf } from './pixel/terrain'
 import { RoomCovers, RoomPeek } from './rooms'
 import { village } from './themes/village'
@@ -19,6 +20,7 @@ import { standUpright } from './upright'
 import './scene.css'
 
 export type { MapDocument, ResidentEntry, VillagerLook }
+export { campusProps }
 export type { RosterMember } from 'town-shared/protocol'
 export type CameraPreset = 'street' | 'overhead' | 'center' | 'city'
 type Point = [number, number]
@@ -26,16 +28,6 @@ type Insets = { top: number; right: number; bottom: number; left: number }
 
 export function studentPortrait(look: VillagerLook) {
   return villagerPortrait(lookKey(look))
-}
-
-export function campusProps(doc: MapDocument): PropPlacement[] {
-  const definitions = new Map(doc.topology.props.map((prop) => [prop.id, prop.definition]))
-  const spaces = new Map(doc.layout.spaces.map((space) => [space.id, space.unfold]))
-  return doc.layout.props.map((prop) => {
-    const unfold = prop.space !== OUTDOOR_SPACE && spaces.get(prop.space)
-    const [x, y] = unfold ? roomPoint(unfold, prop.x, prop.y) : [prop.x, prop.y]
-    return { id: prop.id, x, y, size: 72, url: '', visible: true, definition: definitions.get(prop.id) }
-  })
 }
 
 function regionAnchor(region: Atlas['regions'][number]): Point {
@@ -71,6 +63,7 @@ export class TownMap {
   private scenery: [number, CampusWeather] = [570, 'clear']
   private activities: readonly CampusActivity[] = []
   private preset: CameraPreset = 'center'
+  private city?: CityLayout
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
   private readonly heart: Point
 
@@ -118,7 +111,7 @@ export class TownMap {
     const { HdScene } = await import('./hd2d/scene')
     if (this.abort.signal.aborted) return
     const atlas = this.doc.layout
-    const city = this.doc.id === 'jinghu-campus' ? campusCity(atlas) : undefined
+    const city = this.city = this.doc.id === 'jinghu-campus' ? campusCity(atlas) : undefined
     const hd = this.hd = new HdScene(atlas, groundOf(atlas, village, undefined, city), this.container, this.svg, true)
     this.rooms.attach(this.svg, hd.houses)
     hd.onRoomsClosed = (ids) => {
@@ -182,6 +175,8 @@ export class TownMap {
   }
 
   private poseVerb(member: ResidentEntry['member'], locale: string) {
+    // Furniture may already be reserved while a guest is on the way.
+    // Only the actual action verb signals the start of a shared practice.
     if (member.verb !== '参加活动') return member.verb
     // 道具动作会强制面向镜头。歌会观众按实际朝向看舞台。
     if (member.faceToward) return undefined
@@ -240,7 +235,7 @@ export class TownMap {
       blocked.push(body)
       mark.setAttribute('transform', `translate(${x} ${y}) scale(1 ${1 / scaleY})`)
       mark.classList.toggle('is-selected', id === this.selected)
-      this.bubbles.syncThoughtBubble(member, x, y - height / scaleY)
+      this.bubbles.syncThoughtBubble(member, x, y - height / scaleY, overlaps(body, view))
       visible.push({ id, x, y, feet, extra, mark, body, text: mark.lastElementChild as SVGTextElement })
     }
     this.bubbles.layout()
@@ -359,8 +354,31 @@ export class TownMap {
     this.hd?.setFocusInsets(insets.top, insets.bottom)
   }
 
+  /** Frame a block without changing the selected student or invoking any movement command. */
+  focusDistrict(id: DistrictId) {
+    const plot = this.city?.districts.find(item => item.id === id)
+    if (!plot || !this.hd) return
+    this.stopWatching(true)
+    this.peek.pin(null)
+    const shots: Record<DistrictId, [number, number, number]> = {
+      plaza: [39, 13, 380], market: [36, 10, 245], park: [47, 13, 140],
+      courts: [52, -11, 80], offices: [36, 16, 1550], homes: [41, 12, 520],
+    }
+    const [pitch, yaw, height] = shots[id]
+    this.hd.setAngles(pitch, yaw, true)
+    // Project the roofline into the ground plane to leave headroom for the skyline.
+    const extra = height / Math.tan(pitch * Math.PI / 180)
+    const side = id === 'offices' ? 140 : 95
+    this.camera.frameArea({
+      x: plot.x - plot.width / 2 - side - extra * Math.sin(yaw * Math.PI / 180) / 2,
+      y: plot.z - plot.depth / 2 - extra * (1 + Math.cos(yaw * Math.PI / 180)) / 2 - side,
+      width: plot.width + side * 2, height: plot.depth + extra + side * 2,
+    })
+  }
+
   cameraPreset(preset: CameraPreset) {
     this.stopWatching(true)
+    this.peek.pin(null)
     this.preset = preset
     const { width, height } = this.doc.layout.canvas
     if (preset === 'street') {
@@ -368,7 +386,8 @@ export class TownMap {
       this.camera.frameArea({ x: this.heart[0] - 1250, y: this.heart[1] - 1020, width: 2500, height: 1870 })
     } else if (preset === 'city') {
       this.hd?.setAngles(40, -12)
-      this.camera.frameArea({ x: -1260, y: -1560, width: width + 2520, height: height + 2820 })
+      // The northern tower's spire projects well above the edge of its block.
+      this.camera.frameArea({ x: -1260, y: -2300, width: width + 2520, height: height + 3560 })
     } else {
       this.hd?.setAngles(preset === 'overhead' ? PITCH_MAX : 42, 0)
       const edge = preset === 'center' ? 372 : 72

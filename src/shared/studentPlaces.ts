@@ -1,6 +1,7 @@
 import type { CampusLocale, CampusRoutes, Point } from '../campusRoutes'
 import { campusEvents } from '../events/catalog/campus'
 import type { EventDefinition } from '../events/types'
+import { hobbyByDorm } from './hobbies'
 import type { StudentFrame } from './protocol'
 
 type Action = Pick<EventDefinition, 'id' | 'scope' | 'visual'>
@@ -8,6 +9,24 @@ type Prop = CampusLocale['props'][number]
 type PlacedProp = Prop & { position: Point }
 type Place = { id: string; position: Point }
 type Reservation<T> = { student: T; options: Place[]; held?: Place }
+
+// Virtual furniture shares unfolded coordinates with the renderer. It never becomes
+// a topology node or changes map signatures used by saved routes and old recordings.
+export const HOBBY_USE: Point = [-58, 78]
+export function hobbyStation(dormId: string, bounds?: CampusLocale['bounds']) {
+  if (!bounds || bounds.width < 400 || bounds.height < 220 || !Object.hasOwn(hobbyByDorm, dormId)) return
+  const id = dormId + '__hobby'
+  // The first room's north-facing bed extends further east than the other beds.
+  const x = bounds.x + (dormId === 'home_01' ? 262 : 228)
+  const y = bounds.y + 50
+  const [dx, dy] = HOBBY_USE
+  const position: Point = [x, y]
+  const places: Place[] = [
+    { id, position: [x + dx, y + dy] },
+    { id: id + '_guest', position: [x - dx, y + dy] },
+  ]
+  return { id, hobby: hobbyByDorm[dormId], position, places }
+}
 
 function hasPosition(prop: Prop): prop is PlacedProp {
   return !!prop.position && prop.position.every(Number.isFinite)
@@ -24,7 +43,11 @@ export function roomActivity(locale: string) {
     event.scope.kind === 'locales' && event.scope.locales.includes(locale))
 }
 
-function matchingSeats(locale: CampusLocale, action?: Action) {
+function matchingSeats(locale: CampusLocale, dorm: string, action?: Action): Place[] {
+  if (action?.id === 'practice_hobby' || action?.id === 'hobby_together') {
+    const station = hobbyStation(locale.id, locale.bounds)
+    if (station) return locale.id === dorm ? station.places : station.places.reverse()
+  }
   const event = !action || action.id === 'idle' ? roomActivity(locale.id) : action
   const props = locale.props.filter(hasPosition).filter(seatingProp)
   if (!event && locale.id.startsWith('home_')) {
@@ -105,7 +128,9 @@ function standingSpots(locale: CampusLocale, arrival: Point, count: number): Poi
   const right = bounds ? bounds.x + bounds.width - mx : x + 96
   const top = bounds ? bounds.y + my : y
   const bottom = bounds ? bounds.y + bounds.height - my : y + 96
-  const props = locale.props.filter(hasPosition)
+  const props: Place[] = locale.props.filter(hasPosition)
+  const station = hobbyStation(locale.id, bounds)
+  if (station) props.push(station, ...station.places)
   const candidates: { point: Point; clearance: number; distance: number }[] = []
   // Even a small imported room has space for count distinct samples along its longest axis.
   const finePitch = Math.max(right - left, bottom - top) / (count + props.length + 1)
@@ -141,7 +166,7 @@ export function settleStudents<T extends StudentFrame>(graph: CampusRoutes, stud
     }
     const locale = graph.locales.get(student.locale)!
     const residents = rooms.get(locale) ?? []
-    const options = matchingSeats(locale, actionOf(student))
+    const options = matchingSeats(locale, student.dorm, actionOf(student))
     residents.push({ student, options, held: options.find(p => p.id === student.seatPropId) })
     rooms.set(locale, residents)
   }

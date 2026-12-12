@@ -402,21 +402,24 @@ test('either partner may end any round, including round one, at ceil(rounds / 2)
   }
 })
 
-test('two students pause on the road and each resumes exactly their remaining three slots', async t => {
-  const { engine } = await setup(t, { venue: library, walkTo: lake, script: { rounds: 2 } })
+test('two students pause on the road and each resumes exactly the remaining journey', async t => {
+  const { engine } = await setup(t, { venue: classroom, walkTo: lake, script: { rounds: 2 } })
+  const totalSlots = engine.topology.slots_10min[classroom][lake]
+  assert.ok(totalSlots > 1)
   await engine.stepTick()
   assert.ok(engine.snapshot().students.slice(0, 2).every(s => s.locale === 'outdoor_road_01'))
   await engine.triggerEncounter(a, b)
   for (const student of engine.students.slice(0, 2)) {
-    assert.deepEqual(student.interruptedTrip, { fromLocale: library, targetLocale: lake, totalSlots: 4, remainingSlots: 3, elapsedRatio: 0.25 })
+    assert.deepEqual(student.interruptedTrip, { fromLocale: classroom, targetLocale: lake, totalSlots,
+      remainingSlots: totalSlots - 1, elapsedRatio: 1 - (totalSlots - 1) / totalSlots })
   }
   await engine.stepTick()
   for (const id of pair) {
     assert.equal(current(engine, id).eventId, 'resume_move')
-    assert.equal(current(engine, id).slots, 3)
+    assert.equal(current(engine, id).slots, totalSlots - 1)
     assert.equal(current(engine, id).args.target_locale, lake)
   }
-  await stepTo(engine, meetingTick + 5)
+  await stepTo(engine, meetingTick + totalSlots + 1)
   assert.ok(engine.students.slice(0, 2).every(s => s.locale === lake && !s.interruptedTrip))
 })
 
@@ -685,13 +688,14 @@ test('a noon promise leaves room for morning class and records one real serving 
   }
 })
 
-// These three cases need the appointment approach to have started immediately
-// after the chat. A noon appointment now leaves room for other morning plans.
+// The library-to-canteen walk spans a whole tick boundary, and leaves only
+// a short wait, so students start the approach right after chatting.
 const turnToInviteSoon = (id: string, turn: number) => id === a && turn === 1
   ? { name: 'propose_appointment', args: { ...proposal, startTick: 63 } } : undefined
+const approachFixture = { venue: library, script: { rounds: 2, turn: turnToInviteSoon } }
 
 test('cancelling an accepted future step removes the lock and records the reason on both sides', async t => {
-  const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInviteSoon } })
+  const { engine } = await setup(t, approachFixture)
   await engine.triggerEncounter(a, b)
   await engine.stepTick()
   const [appt] = engine.getSocialState().appointments
@@ -709,7 +713,7 @@ test('cancelling an accepted future step removes the lock and records the reason
   for (const student of engine.students.slice(0, 2)) {
     assert.ok(!student.schedule.some(step => step.args.appointment_id === appt.id))
     assert.ok(!student.schedule.some(step => step.approachForAppointmentId === appt.id))
-    assert.equal(student.locale, plaza)
+    assert.equal(student.locale, approachFixture.venue)
     assert.equal(student.destination, undefined)
     assert.equal(current(engine, student.id).eventId, 'idle')
     const memory = engine.getStudentMemory(student.id)
@@ -721,7 +725,7 @@ test('cancelling an accepted future step removes the lock and records the reason
 })
 
 test('cancelling after departure preserves the real journey and a separately planned meal, and releases waiting', async t => {
-  const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInviteSoon } })
+  const { engine } = await setup(t, approachFixture)
   await engine.triggerEncounter(a, b)
   await stepTo(engine, meetingTick + 2)
   const [appointment] = engine.getSocialState().appointments
@@ -750,7 +754,7 @@ test('cancelling after departure preserves the real journey and a separately pla
 test('cancellation releases students already waiting nearby or resuming an approach from their door', async t => {
   for (const phase of ['waiting', 'resuming'] as const) {
     await t.test(phase, async t => {
-      const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInviteSoon } })
+      const { engine } = await setup(t, approachFixture)
       await engine.triggerEncounter(a, b)
       await engine.stepTick()
       const [appointment] = engine.getSocialState().appointments
@@ -773,7 +777,7 @@ test('cancellation releases students already waiting nearby or resuming an appro
         assert.equal(student.destination, undefined)
         assert.equal(current(engine, student.id).startTick, engine.meta.tickInDay)
         assert.equal(current(engine, student.id).approachForAppointmentId, undefined)
-        assert.equal(student.locale, phase === 'waiting' ? dining : plaza)
+        assert.equal(student.locale, phase === 'waiting' ? dining : approachFixture.venue)
       }
     })
   }
@@ -930,7 +934,7 @@ test('unconfigured students can complete a real conversation locally', async t =
 })
 
 test('walkers on distant outdoor roads cannot trigger a remote chat', async t => {
-  const { engine, requests } = await setup(t, { venue: library, walkTo: { [a]: lake, [b]: 'indoor_flower_cafe' } })
+  const { engine, requests } = await setup(t, { venue: classroom, walkTo: { [a]: lake, [b]: 'indoor_flower_cafe' } })
   await engine.stepTick()
   const [left, right] = engine.snapshot().students
   assert.equal(left.locale, 'outdoor_road_01')

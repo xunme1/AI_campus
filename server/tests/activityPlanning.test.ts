@@ -105,13 +105,15 @@ test('即使恰好在下一段日程开场，也会在本段留足出发时间',
 
 test('上课前预留到教学楼的时间，宽松的活动窗口先安排未完成的主要目标', () => {
   const ctx = { ...base, currLocale: library, currTick: 86, activityOptions: [{ ...option, startTick: 84, endTick: 108 }] }
-  const course = { courseName: '通识课', targetStudentIds: [base.student.id], startTick: 90, endTick: 95 }
+  const arrival = ctx.currTick + topology.slots_10min[library][field]
+  const startTick = arrival + topology.slots_10min[field].indoor_teaching_building
+  const course = { courseName: '通识课', targetStudentIds: [base.student.id], startTick, endTick: startTick + 6 }
   const busy = planFallbackSegment(ctx, [], [course])
   assert.equal(busy.at(-1)?.eventId, 'attend_class')
-  assert.equal(busy.at(-1)?.startTick, 90)
-  const gap = planFallbackSegment(ctx, [], [{ ...course, startTick: 91 }])
+  assert.equal(busy.at(-1)?.startTick, startTick)
+  const gap = planFallbackSegment(ctx, [], [{ ...course, startTick: startTick + 1 }])
   assert.equal(gap.at(-1)?.eventId, 'join_activity')
-  assert.equal(gap.at(-1)?.endTick, 89)
+  assert.equal(gap.at(-1)?.endTick, arrival + 1)
   const study = planFallbackSegment({ ...ctx, goals: [{ id: 'daily', day: 6, kind: 'primary', title: '建筑作业',
     reason: '完成草图', status: 'pending', locale: library, eventId: 'study_in_library' }] }, [])
   assert.equal(study[0].eventId, 'study_in_library')

@@ -1,4 +1,5 @@
 import type { Stance } from './villagerSprite'
+import { hobbyActions, type HobbyId } from 'town-shared/hobbies'
 
 // 做事的姿势：名册里在用道具时的动作词归成几类姿势，每类给出腿怎么放、身子低几格、两手和手里的
 // 道具小图（按拍子换帧）。道具小图和村民同一套字母、同一种描边：K 描边，W 白，g 灰，R 红书皮，
@@ -6,6 +7,7 @@ import type { Stance } from './villagerSprite'
 // 都按正面画：在用道具的人站在道具跟前、面朝镜头。
 
 export type PoseKind =
+  | HobbyId
   | 'stand'
   | 'eat'
   | 'drink'
@@ -35,6 +37,7 @@ export type PoseKind =
  *  （吃喝、整理照看、阅读、看病、做工、睡觉歇脚、书写、买卖、搬运，外加演奏、浇花、张贴、眺望），
  *  对不上的（议事、摸鱼、翻找、持刀）用通用的「手上忙」；玩家建的道具也按字归类 */
 const VERBS: [PoseKind, RegExp][] = [
+  ['stand', /^(等待.*赴约|尚未到达约定地点)$/],
   ['sleep', /睡/],
   ['rest', /歇|避雨|晒太阳/],
   // 换了姿势的停留（坐下、躺下），以及「坐着看海」这类道具动作
@@ -57,8 +60,12 @@ const VERBS: [PoseKind, RegExp][] = [
   ['tend', /整理|清点|看顾|照看|接待|检查|摊位|递|取|归还|分拣|成品|渔|园具|工具/],
 ]
 
+const HOBBY_POSES = new Map(Object.entries(hobbyActions).map(([id, action]) => [action, id as HobbyId]))
+
 /** 动作词 → 姿势类；对不上的用「手上忙」 */
 export function poseOf(verb: string): PoseKind {
+  const hobby = HOBBY_POSES.get(verb)
+  if (hobby) return hobby
   for (const [kind, re] of VERBS) if (re.test(verb)) return kind
   return 'busy'
 }
@@ -113,6 +120,42 @@ export function posed(kind: PoseKind, phase: number, seated = false): Posed {
   const legs = seated ? SIT_GROUND : STAND
   const sit = seated ? 2 : 0
   switch (kind) {
+    case 'drawing':
+      // 左手调色盘，右手交替蘸颜料、抬笔。
+      return {
+        stance: STAND, bodyDy: 0, headDy: a ? 1 : 0,
+        front: [
+          ...cells(a ? 11 : 14, a ? 18 : 16, ['.Y', '.m', 'm.', 's.']),
+          ...cells(5, 20, ['.KKKKK.', 'KWRWYWK', 'KWBBWmK', '.KmmmK.']),
+          [5, 22, 's'],
+        ],
+      }
+    case 'piano':
+      return {
+        stance: STAND, bodyDy: 0, headDy: a ? 1 : 0,
+        fx: 'notes', fxAt: [16, 12],
+        front: [
+          ...cells(4, a ? 20 : 21, ['KKKKKKKKKKKKK', 'KWKKWKKKWKKWK', 'KWWWWWWWWWWWK', 'KKKKKKKKKKKKK']),
+          ...hands(a ? 8 : 7, a ? 14 : 12, 21),
+        ],
+      }
+    case 'gaming':
+      return {
+        stance: STAND, bodyDy: 0, headDy: 1,
+        front: [
+          ...cells(5, a ? 19 : 20, ['.KKKKKKKKK.', 'KWWMWWWBRWK', 'KWMgMWWYWWK', 'KWWKKKKKWWK', 'KKK.....KKK']),
+          ...hands(6, 14, 22),
+        ],
+      }
+    case 'sport':
+      // 双手轮流弯举。
+      return {
+        stance: STAND, bodyDy: 0, headDy: 0,
+        front: [
+          ...cells(1, a ? 17 : 21, ['MB..MB', 'MBssMB', 'MB..MB']),
+          ...cells(14, a ? 21 : 17, ['MB..MB', 'MBssMB', 'MB..MB']),
+        ],
+      }
     case 'read':
       // 两手捧着一本摊开的书，隔一会儿翻一页
       return {
@@ -401,6 +444,10 @@ export function posed(kind: PoseKind, phase: number, seated = false): Posed {
 
 /** 每类姿势一拍多长（毫秒）：吃一口、翻一页、抡一锤 */
 export const BEAT_MS: Partial<Record<PoseKind, number>> = {
+  drawing: 650,
+  piano: 300,
+  gaming: 430,
+  sport: 720,
   read: 3800,
   write: 260,
   eat: 700,

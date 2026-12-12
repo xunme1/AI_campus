@@ -2,27 +2,21 @@ import {
   createTownMap, studentPortrait, type CameraPreset, type MapDocument, type ResidentEntry,
 } from './renderer'
 import type { CampusWeather } from './shared/protocol'
+import { districtNames, type DistrictId } from './renderer/cityLayout'
 import { weekday, type CampusActivity } from './shared/activities'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
 import type { CampusTopology } from './campusRoutes'
-import { WebSocketCampusBridge } from './wsCampusBridge'
+import { campusEndpoint, WebSocketCampusBridge } from './wsCampusBridge'
 import { ReplayCampusBridge } from './replayCampusBridge'
 import { BASE_MS_PER_TICK, KERNEL_VERSION, SLOT_MINUTES, type SocialAppointmentSummary, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
 import { campusEventRegistry } from './events'
 import { element, errorText, feedback } from './handbook/controls'
 import { studentHandbook } from './handbook/student'
 import { activityHandbook } from './handbook/activities'
+import { timetableEntry } from './handbook/timetable'
 import { recordingHandbook } from './handbook/replay'
 import { pauseControls } from './handbook/autoPause'
 import './sandbox.css'
-
-if (import.meta.env.DEV) {
-  const studioLink = document.createElement('a')
-  studioLink.href = '/event-studio.html'
-  studioLink.textContent = '事件工坊 · DEV'
-  studioLink.className = 'studio-link'
-  document.querySelector('.campus-title')?.append(studioLink)
-}
 
 async function loadJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
@@ -60,7 +54,7 @@ const appointmentStatus: Record<SocialAppointmentSummary['status'], string> = {
 }
 
 function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined,
-    locales: Map<string, string>, peers: readonly StudentKernelSnapshot[], replay: boolean) {
+    locales: Map<string, string>, peers: readonly StudentKernelSnapshot[], replay: boolean, readOnly: boolean) {
   const badge = element('connection-mode')
   badge.textContent = replay ? '只读回放' : meta?.recording?.active ? `${meta.recording.temporary ? '暂存' : '录制'} ${meta.recording.frameCount} 帧`
     : meta ? '内核在线' : '离线演示'
@@ -71,8 +65,8 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   badge.classList.toggle('online', !!meta)
   element('local-clock').hidden = !!meta
   element('time-adjust').hidden = !!meta
-  element('playback-actions').hidden = !meta || replay
-  element('interrupt').hidden = element('encounter').hidden = !meta || !student || replay
+  element('playback-actions').hidden = !meta || replay || readOnly
+  element('interrupt').hidden = element('encounter').hidden = !meta || !student || replay || readOnly
   element('kernel-playback').hidden = !meta
   element('kernel-inspector').hidden = !meta || !student
   if (!meta) return
@@ -116,14 +110,18 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
     const verb = step.eventId === 'resume_move' ? '继续前往' : campusEventRegistry.get(step.eventId)?.visual.verb ?? step.eventId
     const activity = step.eventId === 'join_activity'
       ? student.knownFacts?.find(f => f.kind === 'activity' && f.id === step.args.activity_id) : undefined
-    const li = timelineEntry(`${clock(step.startTick)}–${clock(step.endTick)}`, `${activity?.title ?? verb} · ${locales.get(place) ?? place}`)
+    const scheduled = timetableEntry(meta, student, step)
+    const description = step.eventId === 'attend_class' && scheduled ? scheduled :
+      `${scheduled ?? activity?.title ?? verb} · ${locales.get(place) ?? place}`
+    const li = timelineEntry(`${clock(step.startTick)}–${clock(step.endTick)}`, description)
+    li.title = `${step.slots * meta.slotMinutes} 分钟 · ${step.slots} 个时间片`
     if (typeof step.args.appointment_id === 'string') {
       const appointment = appointments.find(a => a.id === step.args.appointment_id)
       const partner = typeof step.args.partner_id === 'string' ? peerName(step.args.partner_id) : ''
       const caption = document.createElement('strong')
       caption.className = 'appointment-badge'
-      caption.textContent = '🤝 约会'
-      li.lastElementChild!.replaceChildren(caption, ' ' + [appointment?.title ?? step.note ?? verb, partner].filter(Boolean).join(' · '))
+      caption.textContent = '约定'
+      li.lastElementChild!.replaceChildren(caption, ' ' + [scheduled ?? appointment?.title ?? step.note ?? verb, partner].filter(Boolean).join(' · '))
     }
     if (step === active) li.setAttribute('aria-current', 'step')
     return li
@@ -147,7 +145,7 @@ function connectViewer(
   map: ReturnType<typeof createTownMap>,
   bridge: CampusBridge,
   topology: CampusTopology,
-  address: string,
+  endpoint: ReturnType<typeof campusEndpoint>,
 ) {
   const studentList = element('students')
   const guide = element('guide')
@@ -160,6 +158,8 @@ function connectViewer(
   const speak = element<HTMLButtonElement>('speak')
   const notice = element('notice')
   const compact = window.matchMedia('(max-width: 720px)')
+  const districtPicker = element('district-picker'), cityView = element('city-view')
+  const shortcuts = districtPicker.querySelectorAll<HTMLButtonElement>('[data-district]')
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   const locales = new Map(topology.locales.map(locale => [locale.id, locale.name]))
@@ -174,9 +174,21 @@ function connectViewer(
   let live = bridge
   let liveGuideExpanded = true
 
+  const team = bridge instanceof WebSocketCampusBridge ? bridge.team : undefined
+  function teamStatus(problem?: string) {
+    if (!team) return
+    const bar = element('team-session')
+    bar.hidden = false
+    bar.classList.toggle('interrupted', !!problem)
+    element('guide-title').textContent = problem ? '连接中断' : '校园手册'
+    element('team-account').textContent = problem ? '已断开' : team.user
+    element('team-mode').textContent = problem || '共享校园 · 全组同步'
+  }
+  teamStatus()
   const updateHandbook = studentHandbook(listeners.signal, locales)
   const updatePause = pauseControls(listeners.signal)
   function focusActivity(activity: CampusActivity) {
+    showDistricts(false)
     if (compact.matches) {
       setExpanded(false)
       toggle.focus({ preventScroll: true })
@@ -191,7 +203,7 @@ function connectViewer(
       if (!(live instanceof WebSocketCampusBridge) || !live.connected) return
       const replay = new ReplayCampusBridge(recording, topology)
       liveGuideExpanded = !guideBody.hidden
-      live.dispatchKernel({ type: 'pause' })
+      if (!team) live.dispatchKernel({ type: 'pause' })
       bindSource(replay)
       setExpanded(true)
       element('exit-replay').focus()
@@ -206,16 +218,25 @@ function connectViewer(
       focusTarget.focus()
     },
     select,
-  })
+  }, endpoint.shared)
 
   function showInspector() {
     const replay = bridge instanceof ReplayCampusBridge ? bridge : undefined
-    const remote = bridge instanceof WebSocketCampusBridge && meta ? bridge : undefined
+    const remote = bridge instanceof WebSocketCampusBridge && bridge.connected && meta ? bridge : undefined
+    const disconnected = !!team && !remote && !replay
+    element('command-bar').hidden = disconnected
+    for (const button of weatherButtons) button.disabled = !!replay || disconnected
     updateRecordings(remote, replay, meta)
     updatePause(remote, meta)
     updateHandbook(replay ?? remote, meta, selected, kernelStudents)
     updateActivities(frame?.activities, meta)
-    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales, kernelStudents, !!replay)
+    renderInspector(meta, kernelStudents.find(s => s.id === selected), locales, kernelStudents, !!replay, disconnected)
+    if (disconnected) {
+      const badge = element('connection-mode')
+      badge.classList.remove('online')
+      badge.textContent = '未同步'
+      badge.title = '当前画面停留在上次连接时的状态'
+    }
   }
 
   for (const locale of topology.locales) destination.add(new Option(locale.name, locale.id))
@@ -225,15 +246,23 @@ function connectViewer(
     const rect = guide.getBoundingClientRect()
     const expanded = !guideBody.hidden
     const dock = element('replay-dock')
-    const bottom = dock.hidden ? 55 : window.innerHeight - dock.getBoundingClientRect().top + 10
+    let bottom = dock.hidden ? 55 : window.innerHeight - dock.getBoundingClientRect().top + 10
+    let top = compact.matches ? 60 : 26
+    if (!districtPicker.hidden) {
+      const tray = districtPicker.getBoundingClientRect()
+      if (compact.matches || !dock.hidden) top = tray.bottom + 10
+      else bottom = window.innerHeight - tray.top + 10
+      if (compact.matches && !expanded) bottom = window.innerHeight - rect.top + 8
+    }
     map.setViewInsets({
-      left: 12, top: compact.matches ? 60 : 26,
+      left: 12, top,
       right: !compact.matches && expanded ? window.innerWidth - rect.left + 12 : 12,
       bottom: compact.matches && expanded ? Math.max(bottom, window.innerHeight - rect.top + 10) : bottom,
     })
   }
 
   function setExpanded(on: boolean) {
+    if (compact.matches && on) showDistricts(false)
     guideBody.hidden = !on
     toggle.setAttribute('aria-expanded', String(on))
     toggle.title = on ? '收起校园手册' : '展开校园手册'
@@ -249,6 +278,7 @@ function connectViewer(
   }
 
   function follow(id: string | null) {
+    if (id) showDistricts(false)
     showFollow(id)
     if (id) map.setSelected(id)
     map.watch(id, () => showFollow(null))
@@ -286,8 +316,11 @@ function connectViewer(
     const minutes = student && topology.minutes[student.locale]?.[target]
     const slots = student && topology.slots_10min[student.locale]?.[target]
     const duration = meta && slots !== undefined ? slots * meta.slotMinutes : Math.ceil(minutes ?? 0)
-    element('travel-time').textContent = student?.destination ? (student.destination === target ? '前往中' : '步行中')
+    const travelTime = element('travel-time')
+    travelTime.textContent = student?.destination ? (student.destination === target ? '前往中' : '步行中')
       : student && student.locale === target ? '已在此处' : duration ? `约 ${duration} 分钟` : ''
+    travelTime.title = meta && !student?.destination && minutes && slots
+      ? `预计步行 ${Math.ceil(minutes)} 分钟，日程占用 ${slots} 个时间片（${duration} 分钟）` : ''
     move.disabled = bridge instanceof ReplayCampusBridge || !student || (student.destination ?? student.locale) === destination.value
     speak.disabled = bridge instanceof ReplayCampusBridge || !student
   }
@@ -363,7 +396,6 @@ function connectViewer(
     meta = undefined
     kernelStudents = []
     destination.disabled = source instanceof ReplayCampusBridge
-    for (const button of weatherButtons) button.disabled = source instanceof ReplayCampusBridge
     showInspector()
     const offFrames = source.subscribe(drawFrame)
     const offMeta = source.subscribeMeta?.((next, students) => {
@@ -389,29 +421,38 @@ function connectViewer(
     remote.onDisconnect = async () => {
       if (listeners.signal.aborted || live !== remote) return
       remote.dispose()
-      const offline = new LocalCampusBridge(topology)
-      live = offline
-      if (bridge === remote) bindSource(offline)
+      // A shared campus must never silently turn into a separate local simulation.
+      const fallback = team ? remote : new LocalCampusBridge(topology)
+      live = fallback
+      if (bridge === remote) bindSource(fallback)
       message.hidden = true
-      notice.textContent = '内核连接中断，暂时显示离线演示，正在重连…'
+      if (team) teamStatus('正在重连共享校园…')
+      else notice.textContent = '内核连接中断，暂时显示离线演示，正在重连…'
       for (const wait of [500, 1000, 2000, 4000, 8000, 12000]) {
         await new Promise(resolve => window.setTimeout(resolve, wait))
-        if (listeners.signal.aborted || live !== offline) return
-        const next = await WebSocketCampusBridge.connect(address).catch(() => undefined)
+        if (listeners.signal.aborted || live !== fallback) return
+        const next = await WebSocketCampusBridge.connect(endpoint).catch(() => undefined)
         if (!next) continue
-        if (listeners.signal.aborted || live !== offline || !next.connected) {
+        if (listeners.signal.aborted || live !== fallback || !next.connected) {
           next.dispose()
+          return
+        }
+        if (team && next.team?.user !== team.user) {
+          next.dispose()
+          location.reload()
           return
         }
         live = next
         watchConnection(next)
         // Keep a read-only replay at the viewer's chosen frame.
-        if (bridge === offline) bindSource(next)
-        offline.dispose()
+        if (bridge === fallback) bindSource(next)
+        fallback.dispose()
+        teamStatus()
         notice.textContent = '已重新连接校园内核。'
         return
       }
-      notice.textContent = '暂时无法连接内核，已切换到离线演示。内核启动后刷新页面即可连接。'
+      if (team) teamStatus('无法连接共享校园，请刷新重试')
+      else notice.textContent = '暂时无法连接内核，已切换到离线演示。内核启动后刷新页面即可连接。'
     }
   }
   if (bridge instanceof WebSocketCampusBridge) watchConnection(bridge)
@@ -466,9 +507,34 @@ function connectViewer(
     button.addEventListener('click', () =>
       bridge.dispatch({ type: 'weather', weather: button.dataset.weather as CampusWeather }), options)
   }
+  function showDistricts(open: boolean) {
+    if (!open && districtPicker.hidden) return
+    districtPicker.hidden = !open
+    cityView.setAttribute('aria-expanded', String(open))
+    for (const shortcut of shortcuts) shortcut.setAttribute('aria-pressed', 'false')
+    if (open && compact.matches) setExpanded(false)
+    else applyInsets()
+  }
+  for (const shortcut of shortcuts) {
+    const id = shortcut.dataset.district as DistrictId
+    shortcut.append(districtNames[id])
+    shortcut.addEventListener('click', () => {
+      for (const item of shortcuts) item.setAttribute('aria-pressed', String(shortcut === item))
+      follow(null)
+      applyInsets()
+      map.focusDistrict(id)
+      notice.textContent = '正在浏览' + districtNames[id] + '，' + shortcut.title
+    }, options)
+  }
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || districtPicker.hidden || document.querySelector('dialog[open]')) return
+    showDistricts(false)
+    cityView.focus()
+  }, options)
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) {
     button.addEventListener('click', () => {
       follow(null)
+      showDistricts(button === cityView && (districtPicker.hidden || !!districtPicker.querySelector('[aria-pressed=true]')))
       map.cameraPreset(button.dataset.camera as CameraPreset)
     }, options)
   }
@@ -498,6 +564,14 @@ function connectViewer(
 }
 
 async function start() {
+  const endpoint = campusEndpoint(new URL(location.href))
+  if (import.meta.env.DEV && !endpoint.shared) {
+    const studioLink = document.createElement('a')
+    studioLink.href = '/event-studio.html'
+    studioLink.textContent = '事件工坊 · DEV'
+    studioLink.className = 'studio-link'
+    document.querySelector('.campus-title')?.append(studioLink)
+  }
   const [doc, topology] = await Promise.all([
     loadJson<MapDocument>('/campus_map.json'), loadJson<CampusTopology>('/campus_topology.json'),
   ])
@@ -505,17 +579,20 @@ async function start() {
     throw new Error('地图与步行路线版本不匹配，请重新生成校园地图。')
   }
   const map = createTownMap(doc, element('map'))
-  const address = new URLSearchParams(location.search).get('ws') ?? 'ws://127.0.0.1:8789'
-  const connection = WebSocketCampusBridge.connect(address).catch(() => undefined)
+  const connection = WebSocketCampusBridge.connect(endpoint).catch(error => {
+    if (endpoint.shared) throw error
+    return undefined
+  })
   try {
     const [remote] = await Promise.all([connection, map.ready])
+    if (endpoint.shared && !remote?.connected) throw new Error('共享校园连接中断，请重新载入。')
     const bridge = remote?.connected ? remote : new LocalCampusBridge(topology)
     element('step-once').textContent = `单步 +${SLOT_MINUTES}分`
-    const stop = connectViewer(map, bridge, topology, address)
+    const stop = connectViewer(map, bridge, topology, endpoint)
     window.addEventListener('pagehide', event => { if (!event.persisted) stop() })
     import.meta.hot?.dispose(stop)
   } catch (error) {
-    const remote = await connection
+    const remote = await connection.catch(() => undefined)
     remote?.dispose()
     map.dispose()
     throw error

@@ -1,5 +1,5 @@
 import type { CampusBridge, CampusCommand } from './campusBridge'
-import { CampusRoutes, walkProgress, type CampusTopology } from './campusRoutes'
+import { CampusRoutes, routeMinutes, walkProgress, type CampusTopology } from './campusRoutes'
 import type { CampusWorldFrame } from './shared/protocol'
 import type { CampusActivity } from './shared/activities'
 import type { CampusRecording, RecordedWalk, RecordingMarker } from './shared/recordingContracts'
@@ -99,7 +99,7 @@ export class ReplayCampusBridge implements CampusBridge {
   private meta(): WorldMeta {
     const frame = this.current
     return { day: frame.day, tickInDay: frame.tickInDay, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY,
-      kernelVersion: this.recording.kernelVersion,
+      kernelVersion: this.recording.kernelVersion, timetableVersion: frame.timetableVersion,
       running: this.playing, msPerTick: BASE_MS_PER_TICK / this.speed, barrierStatus: 'ready', barrierSummary: '录像回放',
       appointments: frame.appointments, activeChats: frame.activeChats }
   }
@@ -113,7 +113,9 @@ export class ReplayCampusBridge implements CampusBridge {
     if (!this.paths.has(key)) this.paths.set(key, this.routes.plan(origin, target))
     const path = this.paths.get(key)
     if (!path) return
-    const point = this.routes.sample(path, walk.minutes * walkProgress(walk, time))
+    // Older recordings used another walking speed. Preserve the recorded
+    // fraction of the walk, measured against the currently loaded graph.
+    const point = this.routes.sample(path, routeMinutes(path) * walkProgress(walk, time))
     if (point) return { position: point.position, locale: point.locale }
     const node = this.routes.nodes.get(target)!
     return { position: [node.x, node.y], locale: walk.target }

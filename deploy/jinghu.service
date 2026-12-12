@@ -1,0 +1,44 @@
+[Unit]
+Description=Jinghu collaborative campus
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jinghu
+Group=www-data
+WorkingDirectory=/opt/jinghu/current
+EnvironmentFile=/etc/jinghu/site
+Environment=CAMPUS_SOCKET=/run/jinghu/kernel.sock
+Environment=CAMPUS_STATE_DIR=/var/lib/jinghu/state
+Environment=CAMPUS_RECORDINGS_DIR=/var/lib/jinghu/recordings
+Environment=CAMPUS_START_PAUSED=1
+RuntimeDirectory=jinghu
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/opt/jinghu/runtime/bin/node --max-old-space-size=640 server/index.mjs
+Restart=on-failure
+RestartSec=5s
+MemoryHigh=768M
+MemoryMax=1G
+CPUQuota=150%
+TasksMax=64
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/jinghu
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

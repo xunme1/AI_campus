@@ -1,3 +1,4 @@
+import type { TeamSession } from '../server/teamAccess'
 import type { CampusBridge, CampusCommand } from './campusBridge'
 import type { CampusWorldFrame } from './shared/protocol'
 import type { ClientToServerMsg, ServerToClientMsg, StudentKernelSnapshot, WorldMeta } from './shared/simContracts'
@@ -5,6 +6,27 @@ import type { ClientToServerMsg, ServerToClientMsg, StudentKernelSnapshot, World
 type FrameListener = (frame: CampusWorldFrame) => void
 type MetaListener = (meta: WorldMeta, students: readonly StudentKernelSnapshot[]) => void
 type Snapshot = Extract<ServerToClientMsg, { type: 'snapshot' }>
+
+/** Only a loopback development page may choose a separate simulation server. */
+export function campusEndpoint(page: URL) {
+  if (['localhost', '127.0.0.1', '[::1]'].includes(page.hostname)) {
+    return { url: page.searchParams.get('ws') ?? 'ws://127.0.0.1:8789', shared: false }
+  }
+  if (page.protocol !== 'https:') throw new Error('请使用 HTTPS 地址访问共享校园。')
+  return { url: 'wss://' + page.host + '/ws', shared: true }
+}
+
+async function teamSession(): Promise<TeamSession> {
+  const response = await fetch('/api/session', {
+    credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+  })
+  if (!response.ok) throw new Error('无法确认小组身份，请重新登录。')
+  const session = await response.json()
+  if (!session || typeof session.user !== 'string' || !session.user || session.role !== 'owner') {
+    throw new Error('共享校园的身份信息无效。')
+  }
+  return session
+}
 
 export class WebSocketCampusBridge implements CampusBridge {
   private readonly frames = new Set<FrameListener>()
@@ -14,7 +36,7 @@ export class WebSocketCampusBridge implements CampusBridge {
   onDisconnect?: () => void
   onCommandError?: (message: string) => void
 
-  private constructor(private readonly socket: WebSocket) {
+  private constructor(private readonly socket: WebSocket, readonly team?: TeamSession) {
     socket.onmessage = ({ data }) => {
       if (typeof data !== 'string') return
       let message: ServerToClientMsg
@@ -43,9 +65,10 @@ export class WebSocketCampusBridge implements CampusBridge {
   }
 
   /** A connected socket is usable once it has supplied a full inspector snapshot. */
-  static async connect(url: string, timeoutMs = 1200): Promise<WebSocketCampusBridge> {
+  static async connect({ url, shared }: ReturnType<typeof campusEndpoint>): Promise<WebSocketCampusBridge> {
+    const session = shared ? await teamSession() : undefined
     const socket = new WebSocket(url)
-    const bridge = new WebSocketCampusBridge(socket)
+    const bridge = new WebSocketCampusBridge(socket, session)
     let timeout: number | undefined
     const aborted = new AbortController()
     let unsubscribe: (() => void) | undefined
@@ -54,7 +77,7 @@ export class WebSocketCampusBridge implements CampusBridge {
         const fail = () => reject(new Error('校园内核未连接'))
         socket.addEventListener('error', fail, { signal: aborted.signal })
         socket.addEventListener('close', fail, { signal: aborted.signal })
-        timeout = window.setTimeout(fail, timeoutMs)
+        timeout = window.setTimeout(fail, shared ? 12000 : 1200)
         unsubscribe = bridge.subscribeMeta(() => resolve())
       })
       return bridge
@@ -77,7 +100,9 @@ export class WebSocketCampusBridge implements CampusBridge {
     const base = new URL(this.socket.url)
     base.protocol = base.protocol === 'wss:' ? 'https:' : 'http:'
     const url = new URL(path, base.origin)
-    const response = await fetch(url, { method, signal, credentials: 'omit', cache: 'no-store',
+    if (this.team && url.origin !== location.origin) throw new Error('共享校园只允许访问本站接口。')
+    const response = await fetch(url, { method, signal, credentials: this.team ? 'same-origin' : 'omit', cache: 'no-store',
+      redirect: this.team ? 'error' : 'follow',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body) })
     if (!response.ok) {

@@ -39,12 +39,16 @@ async function advanceTo(engine: CampusSimulationEngine, day: number, tick: numb
 
 test('sparse Dry-Run enforces travel, integer bounds and overlap while preserving open windows', () => {
   const accepts = (steps: ScheduleStep[]) => validateSparseSchedule({ ...context, schedule: steps }).ok
+  const walk = (to: string, slots: number) => ({ ...idle(45, slots), eventId: 'move_to', args: { target_locale: to } })
+  const cost = topology.slots_10min[dorm][classroom]
+  const plazaCost = topology.slots_10min[dorm][plaza]
   assert.ok(accepts([idle(45, 1), idle(50, 2)]))
+  assert.ok(accepts([walk(classroom, cost)]))
+  assert.ok(accepts([walk(plaza, plazaCost)]))
   for (const invalid of [
     [idle(45, 4), idle(47, 1)], [idle(45, 1), idle(50, 2, classroom)], [idle(45, 1.5)], [idle(143, 2)], [idle(-1, 1)],
-    [{ ...idle(45, 1), eventId: 'move_to', args: { target_locale: classroom } }],
+    [walk(plaza, plazaCost - 1)], [walk(classroom, cost + 1)],
   ]) assert.ok(!accepts(invalid))
-  const cost = topology.slots_10min[dorm][classroom]
   const anchor = idle(51, 1, classroom)
   const draft = new ScheduleTools(context, [anchor])
   const tooLate = draft.execute('plan_schedule_segment', { steps: [idle(45, 51 - cost + 1 - 45)] })
@@ -98,6 +102,7 @@ test('late gaps send students back to bed, sleep crosses midnight, and wake and 
 })
 
 test('atomic live edits reject active/past steps, preserve cancelled reasons and keep an edited future class reachable', async t => {
+  const course = { ...idle(55, 2, classroom), eventId: 'attend_class' }
   const planWakeUp: SparsePlannerPort['planWakeUp'] = async (input, execute) => {
     const cursor = new ScheduleCursor(input)
     cursor.append('sleep_in_dorm', { slots: 2 })
@@ -109,7 +114,8 @@ test('atomic live edits reject active/past steps, preserve cancelled reasons and
   const planGap: SparsePlannerPort['planGap'] = async (input, execute) => {
     const cursor = new ScheduleCursor(input)
     if (input.student.id === firstId && input.currTick === 47) {
-      cursor.fillUntil(54)
+      const cost = input.topology.slots_10min[input.currLocale][course.locale]
+      cursor.fillUntil(course.startTick - cost + 1)
       blocked = execute('plan_schedule_segment', { steps: cursor.steps })
       return { attempts: 1, errors: blocked.ok ? [] : [blocked.message] }
     }
@@ -128,7 +134,6 @@ test('atomic live edits reject active/past steps, preserve cancelled reasons and
   const overlaps = await apply('modify_schedule_step', { startTick: 49, step: idle(48, 3), reason: '换个时间' })
   assert.equal(overlaps.ok, false)
   assert.deepEqual(engine.students[0].schedule, original)
-  const course = { ...idle(55, 2, classroom), eventId: 'attend_class' }
   assert.ok((await apply('modify_schedule_step', { startTick: 49, step: course, reason: '想去补课' })).ok)
   assert.ok((await apply('cancel_schedule_step', { startTick: 47, reason: '改天再休息' })).ok)
   const saved = engine.getStudentMemory(firstId)
@@ -138,7 +143,7 @@ test('atomic live edits reject active/past steps, preserve cancelled reasons and
   assert.match(blocked.message, /步行时间/)
   const past = await apply('cancel_schedule_step', { startTick: 45, reason: '改主意了' })
   assert.equal(past.ok, false)
-  await advanceTo(engine, 1, 55)
+  await advanceTo(engine, 1, course.startTick)
   const student = engine.students[0]
   assert.equal(student.locale, classroom)
   assert.deepEqual(student.schedule[student.activeStepIndex], course)

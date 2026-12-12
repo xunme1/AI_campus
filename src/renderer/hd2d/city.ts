@@ -1,17 +1,26 @@
 import * as THREE from 'three'
-import { ROAD_RADIUS as R, SIDEWALK, type CityLayout } from '../cityLayout'
+import { ROAD_RADIUS as R, SIDEWALK, CITY_BLOCK as BLOCK, type CityLayout, type DistrictId } from '../cityLayout'
 import { PIXEL } from '../grid'
 import { rng } from '../pixel/noise'
 import type { MapTheme } from '../themes/types'
 import { cityBuildings, type CityLot } from './cityBuildings'
-import { cityProps, type StreetProp } from './cityProps'
+import { cityProps, type StreetProp, type StreetLight } from './cityProps'
 import { pixelMaterial } from './pixelSampling'
 import { texture } from './standee'
 import { treeCanvas } from './textures'
 import type { Tilt } from './layout'
 import { REFLECTION_SKIP } from './reflection'
+import { DistrictBuilder } from './districtBuilder'
+import { apartments } from './apartments'
+import { cityPark } from './cityPark'
+import { foodStreet } from './foodStreet'
+import { commercialPlaza, officeCampus } from './businessDistricts'
+import { sportsCourts } from './sportsCourts'
 
-const BLOCK = 1440
+const builders: Record<DistrictId, (b: DistrictBuilder) => void> = {
+  plaza: commercialPlaza, market: foodStreet, park: cityPark,
+  courts: sportsCourts, offices: officeCampus, homes: apartments,
+}
 const outer = (streets: number[]) => [
   ...[3, 2, 1].map(i => streets[0] - i * BLOCK), ...streets,
   ...[1, 2, 3].map(i => streets.at(-1)! + i * BLOCK),
@@ -22,7 +31,7 @@ type Point = [number, number]
  * exposes the original campus terrain including wet pavement, paths and lake. */
 function district(city: CityLayout, seed: number) {
   const random = rng(seed + 701)
-  const lots: CityLot[] = [], props: StreetProp[] = [], trees: Point[] = []
+  const lots: CityLot[] = [], props: StreetProp[] = [], trees: Point[] = [], lights: StreetLight[] = []
   const xs = outer(city.xStreets), zs = outer(city.zStreets)
   const { left, right, north, south } = city.grounds
   const x0 = xs[0], z0 = zs[0], w = xs.at(-1)! - x0, h = zs.at(-1)! - z0
@@ -44,6 +53,8 @@ function district(city: CityLayout, seed: number) {
     rect(x - 30, z - 30, 60, 60, '#626d58', 6)
     rect(x - 36, z - 18, 78, 42, '#273c3344', 18)
   }
+  const entrances = city.districts.flatMap(d => d.entrances)
+  const inEntry = (x: number, z: number) => entrances.some(p => Math.hypot(x - p.x, z - p.z) < 118)
   rect(x0, z0, w, h, '#666d74')
   for (let i = 0; i < 35000; i++) {
     rect(x0 + random() * w, z0 + random() * h, 8, 6, i % 2 ? '#aaaaaa2e' : '#41465840')
@@ -74,11 +85,12 @@ function district(city: CityLayout, seed: number) {
       }
       for (let u = 237; u < span - 180; u += 378) {
         if (busStop && u > 300 && u < 582) continue
-        if (near) item(u, R + 25, 'lamp', lampHead)
+        if (near && !inEntry(...point(u, side * (R + 25)))) item(u, R + 25, 'lamp', lampHead)
       }
       for (let u = 318; u < span - 242; u += 210) {
         if (busStop && u < 620) continue
-        tree(...point(u, R + 43))
+        const spot = point(u, R + 43)
+        if (!inEntry(...spot)) tree(...spot)
       }
       for (let u = 304; u < span - 240; u += 288) {
         if (!near || (busStop && u < 680) || random() > 0.33) continue
@@ -105,6 +117,10 @@ function district(city: CityLayout, seed: number) {
       const dx = xs[i + 1] - x, dz = zs[j + 1] - z
       if (x >= city.xStreets[0] && x < right && z >= city.zStreets[0] && z < south) continue
       pavement(x + R, z + R, dx - 2 * R, dz - 2 * R)
+      if (city.districts.some(p => p.x === x + dx / 2 && p.z === z + dz / 2)) continue
+      // Keep buildings across the foreground street low enough for a clear view of the plaza.
+      const foreground = city.districts.some(p => p.z + p.depth / 2 + R + SIDEWALK === z &&
+        p.x === x + dx / 2)
       const distance = Math.max(left - x - dx, x - right, north - z - dz, z - south)
       const near = distance < 450
       const nx = near || random() > 0.25 ? 2 : 1, nz = near || random() > 0.3 ? 2 : 1
@@ -120,7 +136,7 @@ function district(city: CityLayout, seed: number) {
         }
         const width = Math.min(sx, 720) * (0.89 + random() * 0.11)
         const depth = Math.min(sz, 720) * (0.86 + random() * 0.14)
-        const floors = near ? 2 + Math.floor(random() * (cz > south && cz < south + 840 ? 2 : 4))
+        const floors = foreground ? 2 + iz * 2 : near ? 2 + Math.floor(random() * (cz > south && cz < south + 840 ? 2 : 4))
           : 4 + Math.floor(random() * 7)
         lots.push({ x: cx, z: cz, width, depth, floors, seed: Math.floor(random() * 1e7) })
         rect(cx - width / 2, cz - depth / 2, width, depth, '#3c454552', 12)
@@ -136,6 +152,22 @@ function district(city: CityLayout, seed: number) {
     road(false, x, zs[i], zs[i + 1])
   }
   c.clearRect(left, north, right - left, south - north)
+  // Signals stand on the four corners, clear of the zebra crossings and shop doors.
+  const junctions = new Set<string>()
+  for (const p of city.districts) {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = p.x + sx * (p.width / 2 + R + SIDEWALK)
+      const z = p.z + sz * (p.depth / 2 + R + SIDEWALK)
+      const key = x + '/' + z
+      if (junctions.has(key)) continue
+      junctions.add(key)
+      for (const s of [-1, 1]) {
+        const dx = s * (R + 22), dz = s * (R + 14)
+        props.push({ x: x - dx, z: z + dz, heading: s > 0 ? 'south' : 'north', kind: 'signal', seed })
+        props.push({ x: x + dz, z: z + dx, heading: s > 0 ? 'west' : 'east', kind: 'signal', seed })
+      }
+    }
+  }
   for (const gate of city.gates) {
     const [x, z] = gate.threshold
     const vertical = gate.id === 'south'
@@ -150,7 +182,22 @@ function district(city: CityLayout, seed: number) {
     for (let t = -72; t < 90; t += 24) rect(t, curb + 8, 12, R * 2 - 16, '#faf1d9')
     c.restore()
   }
-  return { x0, z0, w, h, canvas, lots, props, trees }
+  const neighborhoods = city.districts.map(({ id, x, z, width, depth }) => {
+    c.save()
+    c.translate(x, z)
+    c.beginPath()
+    c.rect(-width / 2, -depth / 2, width, depth)
+    c.clip()
+    const builder = new DistrictBuilder(c, (u, v) => trees.push([x + u, z + v]),
+      light => lights.push({ ...light, x: x + light.x, z: z + light.z }))
+    builders[id](builder)
+    c.restore()
+    const neighborhood = builder.build()
+    neighborhood.group.name = id
+    neighborhood.group.position.set(x, 2, z)
+    return neighborhood
+  })
+  return { x0, z0, w, h, canvas, lots, props, trees, neighborhoods, lights }
 }
 
 /** A portrait screen can look several kilometres beyond the detailed blocks. */
@@ -244,10 +291,10 @@ function boundary(city: CityLayout) {
 }
 
 export function cityScene(city: CityLayout, theme: MapTheme, seed: number) {
-  const { x0, z0, w, h, canvas, lots, props, trees } = district(city, seed)
+  const { x0, z0, w, h, canvas, lots, props, trees, neighborhoods, lights } = district(city, seed)
   const group = new THREE.Group()
-  const buildings = cityBuildings(lots, outskirts(x0, z0, w, h, seed)), streets = cityProps(props)
-  group.add(buildings.group, streets.group, boundary(city))
+  const buildings = cityBuildings(lots, outskirts(x0, z0, w, h, seed)), streets = cityProps(props, lights)
+  group.add(buildings.group, streets.group, boundary(city), ...neighborhoods.map(n => n.group))
   const paving = new THREE.Mesh(new THREE.PlaneGeometry(w, h), pixelMaterial(
     new THREE.MeshPhongMaterial({ map: texture(canvas), alphaTest: 0.5, specular: 0x000000 })))
   paving.rotation.x = -Math.PI / 2
@@ -295,6 +342,7 @@ export function cityScene(city: CityLayout, theme: MapTheme, seed: number) {
       }
     },
     setNight(level: number) {
+      for (const n of neighborhoods) n.setNight(level)
       buildings.setNight(level)
       streets.setNight(level)
     },

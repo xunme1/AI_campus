@@ -1,7 +1,9 @@
+import { coursesForDay, type CampusCourse } from '../src/shared/timetable'
+import { hobbyActions, hobbyByDorm } from '../src/shared/hobbies'
 import type { CampusTopology } from '../src/campusRoutes'
 import type { StudentFrame } from '../src/shared/protocol'
 import type { ScheduleStep } from '../src/shared/simContracts'
-import { defaultPersonas } from '../src/shared/students'
+import { defaultPersonas, type StudentPersona } from '../src/shared/students'
 import type { MemoryStore } from './memoryStore'
 import { DEFAULT_STATE_DIR, readState, writeState } from './stateFiles'
 
@@ -9,16 +11,7 @@ const classroom = 'indoor_teaching_building'
 const plazaBoard = 'plaza_bulletin_board'
 const lectureBoard = 'lecture_bulletin'
 type BoardId = typeof plazaBoard | typeof lectureBoard
-export interface CampusCourse {
-  id: string
-  courseName: string
-  topic: string
-  instructor: string
-  startTick: number
-  endTick: number
-  locale: typeof classroom
-  targetStudentIds: string[]
-}
+export type { CampusCourse } from '../src/shared/timetable'
 export type CampusTimetable = CampusCourse[]
 export interface BulletinPost {
   id: string
@@ -38,23 +31,6 @@ export interface PublicWorldState {
 }
 
 const studentIds = defaultPersonas.map(p => p.id)
-const majors = [
-  ['建筑设计基础', '图书馆窗洞的采光剖面', '方砚'],
-  ['数据结构', '用队列找到最短换乘路线', '钟昊'],
-  ['植物形态学', '辨认镜湖岸边的单叶与复叶', '罗苇'],
-  ['城市调查方法', '广场人流的十分钟抽样', '金珊'],
-  ['中国现代文学', '现代诗里的日常口语', '叶嘉'],
-  ['环境监测', '校准水样的溶解氧读数', '宋澄'],
-]
-function schoolDay(): CampusTimetable {
-  const shared: CampusCourse = { id: 'campus-fieldwork', courseName: '校园田野笔记', topic: '把观察和推测分开写',
-    startTick: 54, endTick: 60, locale: classroom, targetStudentIds: studentIds, instructor: '杜新' }
-  return [shared, ...majors.map(([courseName, topic, instructor], i): CampusCourse => ({
-    id: 'seminar-' + (i + 1), courseName, topic, instructor, locale: classroom,
-    startTick: 78 + i * 4, endTick: 82 + i * 4, targetStudentIds: [studentIds[i]],
-  }))]
-}
-
 const menuCycle = [
   { breakfast: ['鲜肉包和豆浆', '青菜汤面', '茶叶蛋'], lunch: ['番茄鸡蛋盖饭', '菌菇米线', '椒盐南瓜'], dinner: ['小馄饨', '时蔬炒饭', '冬瓜排骨汤'] },
   { breakfast: ['葱油花卷', '小米粥', '鸡蛋饼'], lunch: ['土豆牛腩饭', '香菇青菜', '酸汤鱼粉'], dinner: ['荠菜水饺', '照烧鸡排饭', '玉米浓汤'] },
@@ -112,13 +88,14 @@ export class WorldStateStore {
   private day: number
   private readonly attendance = new Map<string, Attendance>()
 
-  constructor(topology: CampusTopology, private readonly stateDir: string | null = DEFAULT_STATE_DIR) {
+  constructor(topology: CampusTopology, private readonly stateDir: string | null = DEFAULT_STATE_DIR,
+      private readonly roster: () => readonly StudentPersona[] = () => defaultPersonas) {
     const saved = readState<SavedWorld>(stateDir, 'world.json')
     this.day = saved?.day ?? 1
     for (const [key, value] of Object.entries(saved?.attendance ?? {})) this.attendance.set(key, value)
     const library = topology.locales.find(l => l.id === 'indoor_library')
     this.world = {
-      timetable: schoolDay(), libraryBooks: library?.props.filter(p => p.definition.startsWith('core:book-')).map(p => p.name) ?? [],
+      timetable: coursesForDay(this.day, roster()), libraryBooks: library?.props.filter(p => p.definition.startsWith('core:book-')).map(p => p.name) ?? [],
       bulletinBoards: saved?.bulletinBoards ?? seededBoards(), dailyMenu: menuCycle[(this.day - 1) % menuCycle.length],
     }
     this.persist()
@@ -128,6 +105,7 @@ export class WorldStateStore {
 
   reset() {
     this.day = 1
+    this.world.timetable = coursesForDay(1, this.roster())
     this.world.bulletinBoards = seededBoards()
     this.world.dailyMenu = menuCycle[0]
     this.attendance.clear()
@@ -137,8 +115,14 @@ export class WorldStateStore {
   private setDay(day: number) {
     if (this.day === day) return
     this.day = day
+    this.world.timetable = coursesForDay(day, this.roster())
     this.world.dailyMenu = menuCycle[(day - 1) % menuCycle.length]
     this.attendance.clear()
+    this.persist()
+  }
+
+  refreshTimetable() {
+    this.world.timetable = coursesForDay(this.day, this.roster())
     this.persist()
   }
 
@@ -206,8 +190,13 @@ export class WorldStateStore {
         const posts = [...this.world.bulletinBoards[boardId], ...notices]
         return record(posts.map(p => `《${p.title}》：${p.content}`).join('\n') || '公告栏现在是空的。', { boardId, posts })
       }
+      case 'practice_hobby': {
+        const hobby = hobbyByDorm[locale]
+        if (hobby && args.hobby === hobby) return record('在寝室' + hobbyActions[hobby] + '，练习了' + step.slots * 10 + '分钟。', { hobby, slots: step.slots })
+        return
+      }
       case 'attend_class': {
-        const courses = this.world.timetable.filter(c => c.locale === locale &&
+        const courses = this.world.timetable.filter(c => c.locale === locale && c.targetStudentIds.includes(student.id) &&
           c.startTick < tick && c.endTick > step.startTick)
         return courses.length
           ? record(courses.map(c => `听${c.instructor}老师讲《${c.courseName}》，记下了“${c.topic}”。`).join(''), { courses })

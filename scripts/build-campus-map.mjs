@@ -374,9 +374,15 @@ function campusGraph(map) {
       return [destination.id, value(cost)]
     }))]
   }))
-  return { schema_version: 1, map_id: map.id, map_hash: map.content_hash, locales, nodes, edges,
-    minutes: matrix(cost => cost / 10000), slots_5min: matrix(cost => Math.ceil(cost / 50000)),
-    slots_10min: matrix(cost => Math.ceil(cost / 100000)) }
+  // The illustrative campus is more compact than the original town atlas.
+  // A full crossing takes about 21 minutes. Round once per complete trip,
+  // never at intermediate intersections, doors or indoor aisles.
+  const unitsPerMinute = 10000 * 2
+  return { schema_version: 1, map_id: map.id, map_hash: map.content_hash, locales, nodes,
+    edges: edges.map(e => ({ ...e, minutes: Math.round(e.minutes * 10000) / unitsPerMinute })),
+    minutes: matrix(cost => cost / unitsPerMinute),
+    slots_5min: matrix(cost => Math.ceil(cost / (5 * unitsPerMinute))),
+    slots_10min: matrix(cost => Math.ceil(cost / (10 * unitsPerMinute))) }
 }
 
 const map = town.build()

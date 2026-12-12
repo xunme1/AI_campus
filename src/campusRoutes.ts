@@ -68,6 +68,8 @@ export function walkProgress(walk: { startRatio: number; startTime: number; endT
 
 const duration = (leg: Leg) => Math.abs(leg.end - leg.start) * leg.edge.minutes
 
+export const routeMinutes = (legs: readonly Leg[]) => legs.reduce((total, leg) => total + duration(leg), 0)
+
 export class CampusRoutes {
   readonly nodes: Map<string, CampusNode>
   readonly locales: Map<string, CampusLocale>

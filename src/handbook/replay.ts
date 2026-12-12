@@ -44,7 +44,7 @@ export function recordingHandbook(signal: AbortSignal, actions: {
   enter: (recording: CampusRecording) => void
   exit: () => void
   select: (studentId: string) => void
-}) {
+}, shared = false) {
   const options = { signal }
   const library = element<HTMLDialogElement>('recordings-dialog')
   const reset = element<HTMLDialogElement>('reset-dialog')
@@ -72,6 +72,11 @@ export function recordingHandbook(signal: AbortSignal, actions: {
   let resetRecordingId: string | undefined
   let busy = false
   let listRequest = 0
+
+  if (shared) {
+    preview.title = '仅在此页面回放，其他成员的校园继续运行'
+    element('record-hint').textContent = '回放只影响你的页面，不会暂停共享校园。导出时会在小组录像库保存副本并下载 JSON。重置时清除本轮暂存。'
+  }
 
   activityJump.addEventListener('change', () => {
     const moment = moments[activityJump.selectedIndex - 1]

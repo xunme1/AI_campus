@@ -6,6 +6,7 @@ import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg, type Wor
 import { CampusSimulationEngine } from './engine'
 import { RecordingError } from './recordingStore'
 import { watchCustomCatalog } from './customCatalog'
+import { containsCredential, TeamBudget, teamCommand, teamHttp, teamRoute, teamSite, teamSocket, type TeamSite } from './teamAccess'
 
 function encounterCommand(value: unknown): Extract<ClientToServerMsg, { type: 'trigger_encounter' }> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('偶遇参数必须是对象')
@@ -110,12 +111,19 @@ async function jsonBody(request: Request, maxBytes = 256 * 1024): Promise<unknow
 }
 
 /** The HTTP entry point uses this same router in production and in isolated kernel tests. */
-export async function handleCampusRequest(engine: CampusSimulationEngine, request: Request): Promise<Response> {
+export async function handleCampusRequest(engine: CampusSimulationEngine, request: Request, site?: TeamSite,
+    budget?: TeamBudget): Promise<Response> {
   const origin = request.headers.get('origin')
   const headers = new Headers({ 'Cache-Control': 'no-store', 'Vary': 'Origin' })
-  const json = (value: unknown, status = 200) => Response.json(value, { status, headers })
-  if (!localViewer(origin)) return json({ error: '请从本地校园查看器访问' }, 403)
-  if (origin) {
+  const json = (value: unknown, status = 200) => {
+    if (!site) return Response.json(value, { status, headers })
+    const body = JSON.stringify(value)
+    if (containsCredential(engine, body)) return Response.json({ error: '响应包含受保护的内容。' }, { status: 400, headers })
+    headers.set('Content-Type', 'application/json')
+    return new Response(body, { status, headers })
+  }
+  if (!site && !localViewer(origin)) return json({ error: '请从本地校园查看器访问' }, 403)
+  if (!site && origin) {
     headers.set('Access-Control-Allow-Origin', origin)
     headers.set('Access-Control-Allow-Methods', 'GET, PATCH, PUT, POST, DELETE, OPTIONS')
     headers.set('Access-Control-Allow-Headers', 'Content-Type')
@@ -123,6 +131,12 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
   const method = request.method
   const parsedUrl = new URL(request.url)
   const path = parsedUrl.pathname
+  if (site) {
+    const session = teamHttp(site, request)
+    if (!session || !teamRoute(method, path)) return json({ error: '无权访问该接口。' }, 403)
+    if (method !== 'GET' && budget && !budget.allow(session.user)) return json({ error: '操作太频繁，请稍后再试。' }, 429)
+    if (path === '/api/session') return json({ ...session, modelEnabled: engine.students.some(s => !!engine.config.resolve(s.id)) })
+  }
   try {
     if (method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (method === 'GET') {
@@ -144,8 +158,11 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
     }
     if (method === 'POST') {
       switch (path) {
-        case '/api/world/reset':
-          return json(await engine.resetWorld(resetOptions(request.body ? await jsonBody(request) : {})))
+        case '/api/world/reset': {
+          const options = resetOptions(request.body ? await jsonBody(request) : {})
+          if (site && !options.expectedRecordingId) throw new HttpError(409, '请确认当前录像后再重置。')
+          return json(await engine.resetWorld(options))
+        }
         case '/api/recordings/export': {
           const { id, title } = requestObject(await jsonBody(request))
           const expected = recordingId(id)
@@ -166,7 +183,7 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
     if (recording) {
       const id = recording[1]
       if (method === 'GET') {
-        return json(parsedUrl.searchParams.get('compact') === '1'
+        return json(site || parsedUrl.searchParams.get('compact') === '1'
           ? engine.recordings.getCompact(id)
           : engine.recordings.get(id))
       }
@@ -196,7 +213,8 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
       if (!engine.getLlmConfig().providers.some(provider => provider.id === id)) {
         return json({ error: '找不到指定的模型服务。' }, 404)
       }
-      return json(await engine.deleteLlmProvider(id))
+      const revision = site ? requestObject(await jsonBody(request)).revision : undefined
+      return json(await engine.deleteLlmProvider(id, revision))
     }
     if (method === 'POST' && path === '/api/social/encounter') {
       const { initiatorId, responderId } = encounterCommand(request.body ? await jsonBody(request) : {})
@@ -209,6 +227,9 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
     return json({ error: '接口不存在' }, 404)
   } catch (error) {
     if (error instanceof HttpError || error instanceof RecordingError) return json({ error: error.message }, error.status)
+    if (site && !(error instanceof Error && !('code' in error) && !(error instanceof SyntaxError))) {
+      return json({ error: '请求未完成，请检查输入或稍后重试。' }, 400)
+    }
     // The config parser and persona validator return field-level, key-free feedback.
     return json({ error: error instanceof Error ? error.message : '请求未完成' }, 400)
   }
@@ -228,15 +249,17 @@ function asRequest(req: IncomingMessage) {
 }
 
 async function startServer() {
+  const site = teamSite(process.env)
+  const budget = new TeamBudget()
   const port = Number(process.env.PORT ?? 8789)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT 必须是合法端口号')
   const startTick = process.env.START_TICK === undefined ? undefined : Number(process.env.START_TICK)
   const stateDir = process.env.CAMPUS_STATE_DIR ?? DEFAULT_STATE_DIR
-  const engine = CampusSimulationEngine.start({ startTick, sparse: true, stateDir, recordingsDir: process.env.CAMPUS_RECORDINGS_DIR })
-  const stopWatchingCatalog = watchCustomCatalog()
+  const engine = CampusSimulationEngine.start({ startTick, sparse: true, team: !!site, stateDir, recordingsDir: process.env.CAMPUS_RECORDINGS_DIR })
+  const stopWatchingCatalog = site ? undefined : watchCustomCatalog()
   const http = createServer(async (req, res) => {
     try {
-      const result = await handleCampusRequest(engine, asRequest(req))
+      const result = await handleCampusRequest(engine, asRequest(req), site, budget)
       res.writeHead(result.status, Object.fromEntries(result.headers))
       res.end(await result.text())
     } catch {
@@ -245,13 +268,23 @@ async function startServer() {
     }
   })
 
+  const socketSession = (req: IncomingMessage) => site && teamSocket(site, req.url, req.headers.origin, req.headers['x-campus-user'])
   const sockets = new WebSocketServer({ server: http, maxPayload: 16 * 1024,
-    verifyClient: (info: { origin: string }) => localViewer(info.origin || null) })
+    verifyClient: (info: { origin: string; req: IncomingMessage }) =>
+      site ? !!socketSession(info.req) : localViewer(info.origin || null) })
+  const heartbeat = site && setInterval(() => {
+    for (const socket of sockets.clients) if (socket.readyState === WebSocket.OPEN) socket.ping()
+  }, 25_000)
   // Maintenance restarts can leave a paused world untouched when the handbook reconnects.
-  let firstViewer = process.env.CAMPUS_START_PAUSED !== '1'
-  sockets.on('connection', socket => {
+  let firstViewer = !site && process.env.CAMPUS_START_PAUSED !== '1'
+  sockets.on('connection', (socket, req) => {
+    const session = socketSession(req)
     function send(message: ServerToClientMsg) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+      if (socket.readyState !== WebSocket.OPEN) return
+      if (site && socket.bufferedAmount > 4 * 1024 * 1024) return socket.terminate()
+      const json = JSON.stringify(message)
+      if (site && containsCredential(engine, json)) return socket.close(1011, '受保护的内容')
+      socket.send(json)
     }
     const unsubscribe = engine.subscribe(send)
     if (firstViewer) {
@@ -261,9 +294,13 @@ async function startServer() {
     socket.on('message', async (data, binary) => {
       try {
         if (binary) throw new Error('请发送 JSON 文本命令')
-        await engine.dispatch(parseCommand(data.toString()))
+        if (site && (!session || !budget.allow(session.user))) return socket.close(1008, '操作太频繁')
+        const command = parseCommand(data.toString())
+        if (site && !teamCommand(command)) throw new Error('请通过手册的确认窗口进行操作。')
+        await engine.dispatch(command)
       } catch (error) {
-        send({ type: 'error', message: error instanceof Error && !(error instanceof SyntaxError) ? error.message : '命令格式错误' })
+        send({ type: 'error', message: error instanceof Error && !(error instanceof SyntaxError) && !(site && 'code' in error)
+          ? error.message : '命令格式错误' })
       }
     })
     socket.on('error', () => socket.terminate())
@@ -274,7 +311,8 @@ async function startServer() {
     process.exitCode = 1
     shutdown()
   })
-  http.listen(port, '127.0.0.1', () => {
+  http.listen(site ? { path: site.socket } : { port, host: '127.0.0.1' }, () => {
+    if (site) return console.log('共享校园内核已就绪')
     const address = http.address()
     if (address && typeof address !== 'string') console.log(`校园内核已就绪 ws://127.0.0.1:${address.port}`)
   })
@@ -283,7 +321,8 @@ async function startServer() {
   function shutdown() {
     if (closed) return
     closed = true
-    stopWatchingCatalog()
+    stopWatchingCatalog?.()
+    clearInterval(heartbeat)
     engine.dispose()
     for (const socket of sockets.clients) socket.terminate()
     sockets.close()

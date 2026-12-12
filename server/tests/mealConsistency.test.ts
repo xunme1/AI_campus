@@ -63,9 +63,10 @@ test('an urgent meal fits a gap outside normal hours only if both walks, class a
   assert.ok(new ScheduleTools(hungry, [dinner]).execute('plan_schedule_segment', { steps: segment }).ok)
   assert.deepEqual(planMealSegment({ ...hungry, requestedDestination: dining }, []), [])
   assert.deepEqual(planMealSegment(hungry, [step(pair, 95, promise)]), [])
-  assert.deepEqual(planMealSegment(hungry, [], [
-    { startTick: 96, endTick: 102, targetStudentIds: [persona.id], courseName: '课堂' },
-  ]), [])
+  const earliest = segment.at(-1)!.endTick + topology.slots_10min[dining].indoor_teaching_building
+  const course = { startTick: earliest, endTick: earliest + 6, targetStudentIds: [persona.id], courseName: '课堂' }
+  assert.deepEqual(planMealSegment(hungry, [], [course]), segment)
+  assert.deepEqual(planMealSegment(hungry, [], [{ ...course, startTick: earliest - 1 }]), [])
   assert.deepEqual(planMealSegment({ ...hungry, currTick: 135 }, []), [])
 })
 

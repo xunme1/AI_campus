@@ -1,0 +1,70 @@
+# Install in /etc/nginx/conf.d after substituting the public IP and certificate paths.
+limit_req_zone $binary_remote_addr zone=jinghu_rate:2m rate=20r/s;
+limit_conn_zone $binary_remote_addr zone=jinghu_clients:2m;
+limit_conn_zone $server_name zone=jinghu_total:1m;
+
+upstream jinghu_kernel {
+    server unix:/run/jinghu/kernel.sock;
+}
+
+server {
+    listen 8001 ssl default_server;
+    server_name __HOST__;
+    server_tokens off;
+    ssl_certificate __CERT__;
+    ssl_certificate_key __KEY__;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:JinghuTLS:5m;
+    ssl_session_tickets off;
+    if ($http_host != "__HOST__:8001") { return 421; }
+
+    root /opt/jinghu/current/dist;
+    index index.html;
+    auth_basic "Jinghu Campus";
+    auth_basic_user_file /etc/jinghu/accounts;
+    access_log off;
+    error_log /var/log/nginx/jinghu-error.log crit;
+    limit_req zone=jinghu_rate burst=80 nodelay;
+    limit_req_status 429;
+    limit_conn jinghu_clients 40;
+    limit_conn jinghu_total 100;
+    limit_conn_status 429;
+    client_max_body_size 256k;
+    client_body_buffer_size 256k;
+    client_body_timeout 20s;
+    gzip_types application/json text/css application/javascript text/javascript image/svg+xml;
+
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://__HOST__:8001; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    add_header Cache-Control "private, no-store" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Campus-User $remote_user;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_set_header Proxy "";
+    proxy_set_header Connection $jinghu_connection;
+    proxy_set_header Upgrade $jinghu_upgrade;
+    proxy_read_timeout 300s;
+    proxy_request_buffering off;
+    proxy_buffering off;
+
+    set $jinghu_connection "";
+    set $jinghu_upgrade "";
+    location = /ws {
+        set $jinghu_connection upgrade;
+        set $jinghu_upgrade $http_upgrade;
+        proxy_pass http://jinghu_kernel;
+    }
+    location = /health { proxy_pass http://jinghu_kernel; }
+    location = /api/recordings/import {
+        client_max_body_size 51m;
+        proxy_pass http://jinghu_kernel;
+    }
+    location /api/ { proxy_pass http://jinghu_kernel; }
+    location / { try_files $uri $uri/ =404; }
+}

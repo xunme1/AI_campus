@@ -1,6 +1,7 @@
 import { campusEventRegistry, type OpenAIFunctionTool } from '../../src/events'
 import type { StudentPersona } from '../../src/shared/students'
 import { weekday } from '../../src/shared/activities'
+import { hobbyActions, hobbyByDorm, hobbyEquipment, hobbySlots } from '../../src/shared/hobbies'
 import type { KnownFact, PlannerContext, ScheduleStep, SocialAppointmentSummary } from '../../src/shared/simContracts'
 import type { ChatLine } from '../socialStore'
 import type { StudentMemory } from '../memoryStore'
@@ -213,11 +214,13 @@ export function buildPlanningPrompt(input: PlanningInput, moment: DecisionMoment
     ? '刚醒来，结合今天的安排和还惦记的小事，想想先做什么。'
     : '现在有一段空档，结合刚做完的事决定下一步。'
 
+  const hobby = hobbyByDorm[student.dorm]
   const nowLines = [
     `- 时间：第 ${input.day} 天 ${clock(currTick)}（第 ${currTick} 帧 / 共 144 帧，每帧 10 分钟）`,
     `- 位置：${localeNameOf(input, currLocale)}（${currLocale}）｜你的宿舍：${localeNameOf(input, student.dorm)}（${student.dorm}）`,
     `- 天气：${weather} ｜ ${input.immediateState ?? `精力：${Math.round(student.energy)}/100（越低越困）｜ 饥饿：${Math.round(student.hunger)}/100（越高越饿）`}`,
     '- 饥饿超过 65 时优先找空档吃饭，合餐也算用餐。',
+    ...(hobby ? [`- 自己寝室里有${hobbyEquipment[hobby]}，课余想${hobbyActions[hobby]}可以安排 practice_hobby（hobby="${hobby}"，建议 ${hobbySlots[hobby]} 帧，限${hobby === 'sport' || hobby === 'piano' ? '08:00–21:00' : '07:00–22:00'}）。根据兴趣和精力选择，练过就换一件事。双人活动先当面商量。`] : []),
     ...(input.nearbyAgentIds?.length ? [`- 此刻在附近：${input.nearbyAgentIds.join('、')}。同地不代表有空。刚聊过、忙碌或婉拒的同学先别打扰。`] : []),
     ...(input.interruptedTrip ? [`- 未走完的路：原定从 ${input.interruptedTrip.fromLocale} 前往 ${input.interruptedTrip.targetLocale}，还剩 ${input.interruptedTrip.remainingSlots} 帧（需先执行 resume_move）`] : []),
     ...(input.requestedDestination ? [`- 此刻想去看看的地方：${localeNameOf(input, input.requestedDestination)}（${input.requestedDestination}）`] : []),
@@ -227,10 +230,11 @@ export function buildPlanningPrompt(input: PlanningInput, moment: DecisionMoment
   const timetableBody = classes.length
     ? [
       ...classes.map(course =>
-        `- ${clock(course.startTick)}–${clock(course.endTick)}（第 ${course.startTick}～${course.endTick} 帧）《${course.courseName}》｜任课：${course.instructor}｜地点：教学楼 (${course.locale})`),
+        `- ${clock(course.startTick)}–${clock(course.endTick)}（第 ${course.startTick}～${course.endTick} 帧）《${course.courseName}》｜任课：${course.instructor}｜地点：教学楼 ${course.room} (${course.locale})，完整一堂 ${course.endTick - course.startTick} 帧`),
+      'attend_class 只在本人的上课时段执行，按开始和结束帧安排。提前到可以短暂等候，迟到只排剩余部分。',
       '说明：课表是软约束。平时你会提前动身去上课；如果确实太累、太饿或有更想做的安排，也可以迟到或缺席，在备注里用自己的话简短嘀咕一句理由即可。',
     ].join('\n')
-    : '今天没有你的固定课程，时间比较自由。'
+    : '今天没有你的固定课程，时间比较自由。不要安排 attend_class。'
 
   const options = (input.activityOptions ?? []).slice(0, 3)
   const canJoin = options.some(o => o.action === 'join_activity' && input.day >= o.day &&
@@ -357,6 +361,7 @@ export interface SocialPromptInput {
   selfId: string
   peerName: string
   peerMajor?: string
+  peerHobbies?: string[]
   count: number
   activity: string
   readiness: string
@@ -380,8 +385,9 @@ function encounterContext(input: SocialPromptInput) {
     `- 你正在${input.activity}，${input.readiness}。${quietHint}`,
     ...(input.immediateState ? ['- 你自己的状态（不要念数值或猜测对方的经历）：' + input.immediateState] : []),
     `- 眼前同学：${peerName}${input.peerMajor ? '，' + input.peerMajor + '专业' : ''}（好感 ${affinity}）`,
+    ...(input.peerHobbies?.length ? ['- 对方亲口提过喜欢' + input.peerHobbies.join('、') + '。'] : []),
     input.count === 0 ? '- 只是见过面，没说过话。从附近具体的事开口，问完就可以走。不要问近况、提往事或发出邀约。'
-      : `- ${input.count < 3 ? '刚认识' : '比较熟悉'}，以前聊过 ${input.count} 次。只延续确有依据的话题。`,
+      : `- ${input.count < 3 ? '刚认识' : '比较熟悉'}，以前聊过 ${input.count} 次。可以谈谈自己的爱好或问对方平时喜欢什么，别猜对方的爱好、设备或经历。`,
     ...input.memories.map(text => '- 个人记忆（不要转述私事）：' + text),
   ].join('\n'))
 }
@@ -417,17 +423,25 @@ interface TurnInput extends SocialPromptInput {
   earliestStarts: Record<string, number>
   appointments: SocialAppointmentSummary[]
   invitations: string[]
+  hobbyDorm?: string
   facts: Pick<KnownFact, 'id' | 'title' | 'status'>[]
 }
 
 export function buildChatTurnPrompt(input: TurnInput) {
   const menu = campusEventRegistry.listPairActivities().filter(event => input.invitations.includes(event.id)).map(event => {
+    if (event.id === 'hobby_together') {
+      const hobby = input.hobbyDorm && hobbyByDorm[input.hobbyDorm]
+      if (!hobby) return ''
+      const hours = hobby === 'sport' || hobby === 'piano' ? '08:00–21:00' : '07:00–22:00'
+      return `- 一起${hobbyActions[hobby]} (hobby_together)｜只能邀请对方来自己的寝室 ${input.hobbyDorm}｜固定 ${hobbySlots[hobby]} 帧，限 ${hours}`
+    }
     const places = event.scope.kind === 'locales' ? event.scope.locales.join('、') : ''
     const duration = event.timing.kind === 'fixed' ? `固定 ${event.timing.slots} 帧`
       : event.timing.kind === 'bounded' ? `${event.timing.minSlots}～${event.timing.maxSlots} 帧` : event.timing.description
     return `- ${event.name} (${event.id})｜地点：${places}｜时长：${duration}`
   }).join('\n')
   const earliest = Object.entries(input.earliestStarts)
+    .filter(([id]) => !id.startsWith('home_') || id === input.hobbyDorm)
     .map(([id, tick]) => `${id} 最早 ${clock(tick)}（第 ${tick} 帧）`)
     .join('；')
   // In a first encounter this is also the first chance to use a fact tool.
@@ -449,7 +463,7 @@ export function buildChatTurnPrompt(input: TurnInput) {
     ...(menu ? [section('双方都愿意，再顺着话题发出邀约（可选）', [
       menu,
       `day 填仿真日序号，省略表示今天。可选日期：${Array.from({ length: 8 }, (_, i) => (input.day + i) + '=' + weekday(input.day + i)).join('、')}。`,
-      `起止时间均以目标日为准，每天 144 帧。仅今天的出行限制：${earliest}。跨日请在双方起床并能到达后开始，22:30 前结束。`,
+      `起止时间均以目标日为准，每天 144 帧。仅今天的出行限制：${earliest}。避开上课和赶路，尽量 21:00 前开始，跨日邀约需在 22:30 前结束。今天太晚可以约明天。`,
       '不要重复约刚吃过的同一餐。邀约口语与所填日期、地点和开始时间必须一致，等对方明确答应才算约好。',
     ].join('\n'))] : []),
     speechRule,

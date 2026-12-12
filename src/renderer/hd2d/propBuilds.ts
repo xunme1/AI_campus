@@ -19,6 +19,7 @@ import {
   type Build,
 } from './propParts'
 import { PUBLIC_BUILDS, bookBuild } from './propBuildsPublic'
+import { HOBBY_BUILDS } from './hobbyProps'
 
 export type { Build }
 
@@ -424,6 +425,7 @@ const BUILDS: Record<string, Build> = {
   'core:prop_fb48cd2aaf': cafeChair,
   'core:bulletin_board': noticeBoard,
   ...PUBLIC_BUILDS,
+  ...HOBBY_BUILDS,
 }
 
 const DECOR: Record<DecorKind, Build> = {

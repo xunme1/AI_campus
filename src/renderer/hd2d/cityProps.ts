@@ -8,7 +8,7 @@ export interface StreetProp {
   z: number
   /** 车辆的前进方向，或候车亭开口、挑臂朝向的车道。 */
   heading: 'north' | 'south' | 'east' | 'west'
-  kind: 'car' | 'taxi' | 'bus' | 'stop' | 'lamp'
+  kind: 'car' | 'taxi' | 'bus' | 'stop' | 'lamp' | 'signal'
   seed: number
 }
 
@@ -84,6 +84,24 @@ function draw(m: Mesher, pools: Mesher, item: StreetProp) {
     }
   }
 
+  if (item.kind === 'signal') {
+    const go = dz !== 0
+    const arm = go ? 1 : -1
+    box(0, 0, 0, 13, 18, 13, metal)
+    box(0, 18, 0, 6, 118, 6, metal)
+    box(arm * 51, 123, 0, 104, 5, 6, metal)
+    box(arm * 78, 111, 4, 54, 22, 9, '#253740')
+    box(arm * 78, 133, 8, 56, 3, 15, '#304e52')
+    for (const i of [-1, 0, 1]) {
+      const color = i < 0 && !go ? tail : i > 0 && go ? '#54fa9b' : '#465457'
+      box(arm * 78 + i * 16, 116, 10, 11, 11, 5, color)
+    }
+    // A small blue panel faces pedestrians at the crossing.
+    box(0, 65, 4, 24, 24, 4, '#32748b')
+    box(0, 75, 7, 16, 4, 1, trim)
+    return
+  }
+
   if (item.kind === 'lamp') {
     box(0, 0, 0, 12, 20, 12, metal)
     box(0, 20, 0, 6, 106, 6, metal)
@@ -151,10 +169,19 @@ function draw(m: Mesher, pools: Mesher, item: StreetProp) {
   }
 }
 
-export function cityProps(items: StreetProp[]) {
+export interface StreetLight {
+  x: number; z: number; rx: number; rz: number
+  color: Point
+}
+
+export function cityProps(items: StreetProp[], lights: StreetLight[]) {
   const group = new THREE.Group()
   const mesher = new Mesher(), pools = new Mesher()
   for (const item of items) draw(mesher, pools, item)
+  for (const { x, z, rx, rz, color } of lights) {
+    pools.quad([[x - rx, 3, z - rz], [x + rx, 3, z - rz], [x + rx, 3, z + rz], [x - rx, 3, z + rz]],
+      [0, 1, 0], uv, 0, [color, color, color, color])
+  }
   const body = new THREE.MeshLambertMaterial({ vertexColors: true })
   const lamps = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffd38a', emissiveIntensity: 0 })
   const rear = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ff3926', emissiveIntensity: 0 })

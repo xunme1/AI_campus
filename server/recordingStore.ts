@@ -141,14 +141,14 @@ const memory = shape({
   environmentMemories: list(shape({ id: nonempty, day, tick: boundary, locale: str, eventId: str, summary: str, details: obj })),
   dialogueMemories: list(shape({ id: nonempty, day, tick: boundary, locale: str, peerIds: strings, summary: str, lines: strings,
     topic: opt(str), slots: opt(integer(1)), sharedFactIds: opt(strings),
-    introductions: opt(list(shape({ studentId: nonempty, name: opt(str), major: opt(str) }))) })),
+    introductions: opt(list(shape({ studentId: nonempty, name: opt(str), major: opt(str), hobbies: opt(strings) }))) })),
   dreamSummaries: list(shape({ nightOfDay: day, summary: str, fuzzyHighlights: strings, unresolvedWishes: strings, createdAt: str })),
   relationships: relationRow,
 })
 const boardId = choice('plaza_bulletin_board', 'lecture_bulletin')
 const posts = list(shape({ id: nonempty, boardId, title: str, content: str, authorName: str, day, tick: boundary }))
 const frameSchema: Read<RecordedTickFrame> = shape({
-  activities: opt(list(activity)),
+  timetableVersion: opt(integer(1)), activities: opt(list(activity)),
   index: integer(), day, tickInDay: tick, slotFraction: opt(fraction), weather: choice('clear', 'cloudy', 'rain', 'snow'), students: list(student),
   walks: list(shape({ studentId: nonempty, from: nonempty, target: nonempty, minutes: num, totalSlots: integer(1),
     startRatio: num, startTime: num, endTick: boundary })),

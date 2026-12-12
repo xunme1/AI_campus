@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { DEFAULT_STATE_DIR, readState, writeState } from '../stateFiles'
+import { assertTeamUrl } from '../teamFetch'
 
 export interface LlmProviderConfig {
   id: string
@@ -21,6 +23,7 @@ export interface LlmConfig {
 }
 
 export interface PublicLlmConfig extends Omit<LlmConfig, 'providers'> {
+  revision?: string
   providers: (Omit<LlmProviderConfig, 'apiKey'> & { hasApiKey: boolean; apiKeyPreview: string })[]
 }
 
@@ -91,15 +94,19 @@ function envProvider(env: NodeJS.ProcessEnv): LlmProviderConfig | undefined {
 }
 
 export class LlmConfigStore {
+  private readonly team: boolean
+  private revision = randomUUID()
   private config: LlmConfig
   private readonly stateDir: string | null
   private readonly env: NodeJS.ProcessEnv
   private readonly fromEnv?: LlmProviderConfig
 
-  constructor({ stateDir = DEFAULT_STATE_DIR, env = process.env }: { stateDir?: string | null; env?: NodeJS.ProcessEnv } = {}) {
+  constructor({ stateDir = DEFAULT_STATE_DIR, env = process.env, team = false }:
+      { stateDir?: string | null; env?: NodeJS.ProcessEnv; team?: boolean } = {}) {
     this.stateDir = stateDir
-    this.env = env
-    this.fromEnv = envProvider(env)
+    this.team = team
+    this.env = team ? {} : env
+    this.fromEnv = envProvider(this.env)
     const saved = readState<unknown>(stateDir, filename)
     this.config = this.parse(saved ?? { providers: [], studentProviders: {} })
   }
@@ -134,6 +141,22 @@ export class LlmConfigStore {
       throw new Error('默认服务不存在。')
     }
     const maxConcurrency = positiveInteger(raw.maxConcurrency ?? Number(this.env.LLM_MAX_CONCURRENCY || 3), '最大并发数')
+    if (this.team) {
+      if (providers.length > 32 || maxConcurrency > 6) throw new Error('共享校园最多配置 32 个服务，并发数上限为 6。')
+      for (const p of providers) {
+        assertTeamUrl(p.baseUrl)
+        if (p.apiKeyEnv) throw new Error('协作模式不支持环境变量绑定。')
+        if (!p.apiKey || p.apiKey.length < 8 || p.apiKey.length > 2048 || !/^[!-~]+$/.test(p.apiKey)) {
+          throw new Error('新增服务或更换接口地址需提供新的 API 密钥，长度为 8 至 2048 个可见英文字符。')
+        }
+        if (p.name.length > 128 || p.id.length > 128 || p.model.length > 256 || p.baseUrl.length > 1024 ||
+            (p.maxTokens ?? 0) > 65536 || (p.timeoutMs ?? 0) > 120000) throw new Error('模型配置超出共享校园的长度或资源限制。')
+      }
+      const visible = JSON.stringify([providers.map(({ apiKey, ...rest }) => rest), assignments])
+      if (providers.some(p => visible.includes(JSON.stringify(p.apiKey).slice(1, -1)))) {
+        throw new Error('请只在密钥栏填写 API 密钥。')
+      }
+    }
     return { providers, defaultProviderId, studentProviders: Object.fromEntries(assignments), maxConcurrency }
   }
 
@@ -166,20 +189,28 @@ export class LlmConfigStore {
     const providers = this.config.providers.map(provider => {
       const { apiKey: _secret, ...visible } = provider
       const key = this.key(provider)
-      const apiKeyPreview = !key ? '' : key.length <= 4 ? '••••' : `••••…${key.slice(-4)}`
+      const apiKeyPreview = !key ? '' : this.team ? '已配置' : key.length <= 4 ? '••••' : `••••…${key.slice(-4)}`
       return { ...visible, hasApiKey: Boolean(key), apiKeyPreview }
     })
-    return { ...this.config, studentProviders: { ...this.config.studentProviders }, providers }
+    return { ...this.config, studentProviders: { ...this.config.studentProviders }, providers,
+      ...(this.team && { revision: this.revision }) }
+  }
+
+  private checkRevision(revision: unknown) {
+    if (this.team && revision !== this.revision) throw new Error('其他成员已更新模型配置，请重新打开配置后再编辑。')
   }
 
   replace(input: unknown): PublicLlmConfig {
+    this.checkRevision(object(input).revision)
     const next = this.parse(input, this.config)
     writeState(this.stateDir, filename, { ...next, defaultProviderId: next.defaultProviderId ?? null })
     this.config = next
+    this.revision = randomUUID()
     return this.getPublic()
   }
 
-  removeProvider(id: string): PublicLlmConfig {
+  removeProvider(id: string, revision?: unknown): PublicLlmConfig {
+    this.checkRevision(revision)
     if (!this.config.providers.some(provider => provider.id === id)) {
       throw new Error('找不到指定的模型服务。')
     }
@@ -194,6 +225,7 @@ export class LlmConfigStore {
     const next: LlmConfig = { ...this.config, providers, defaultProviderId, studentProviders }
     writeState(this.stateDir, filename, { ...next, defaultProviderId: next.defaultProviderId ?? null })
     this.config = next
+    this.revision = randomUUID()
     return this.getPublic()
   }
 }

@@ -38,6 +38,7 @@ export interface RecordedChatCue {
 }
 
 export interface RecordedTickFrame {
+  timetableVersion?: number
   activities?: CampusActivity[]
   index: number
   day: number
@@ -112,6 +113,7 @@ export type CompactStudentDelta = Partial<Omit<StudentKernelSnapshot, StudentArr
 }
 
 export interface CompactTickFrame {
+  timetableVersion?: number
   activities?: CompactArray<CampusActivity>
   index: number
   day: number

@@ -1,5 +1,7 @@
 import type { DecisionEntry, KnownFact, StudentKernelSnapshot as Student } from '../src/shared/simContracts'
 import { TICKS_PER_DAY } from '../src/shared/simContracts'
+import { hobbyNames, interestsOf } from '../src/shared/hobbies'
+import { disclosedHobbies, knownHobbies } from './hobbyChat'
 import type { DialogueMemory } from './memoryStore'
 import type { Relationship } from './relationships'
 import type { ChatLine } from './socialStore'
@@ -42,6 +44,8 @@ export function willingness(person: Student, initiation: boolean, day: number, t
   const related = person.knownFacts?.some(f => f.locale === locale && (f.kind !== 'dish' || isCurrentDish(f.id, day, tick))
     && (f.kind !== 'activity' || currentActivity(f.id, day, tick)))
   add('共同经历与现场话题', Math.min(limits.topic, (shared ? 10 : 0) + (related ? 6 : 0)))
+  const disclosed = knownHobbies(dialogues, relationship.targetId)
+  if (interestsOf(person.persona).some(h => disclosed.includes(hobbyNames[h]))) add('聊过共同爱好', 4)
   const score = Math.min(100, Math.max(0, factors.reduce((sum, f) => sum + f.value, 0)))
   const strongest = factors.slice(1).sort((a, b) => score < limits.talk ? a.value - b.value : b.value - a.value)[0]
   const reason = strongest?.label
@@ -247,6 +251,8 @@ export function disclosures(lines: ChatLine[], students: Student[]): NonNullable
     const said = lines.filter(l => l.speakerId === s.id).map(l => l.text)
     const name = said.some(text => ['我叫', '我是', '我名字叫', '我的名字是'].some(prefix => text.includes(prefix + s.name)))
     const major = said.some(text => ['我是', '我学', '我读', '我的专业是'].some(prefix => text.includes(prefix + s.major)))
-    return name || major ? [{ studentId: s.id, ...(name ? {name: s.name} : {}), ...(major ? {major: s.major} : {}) }] : []
+    const hobbies = disclosedHobbies(s, said)
+    return name || major || hobbies.length ? [{ studentId: s.id, ...(name ? { name: s.name } : {}),
+      ...(major ? { major: s.major } : {}), ...(hobbies.length ? { hobbies } : {}) }] : []
   })
 }

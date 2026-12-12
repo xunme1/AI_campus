@@ -1,4 +1,6 @@
 import { SLOT_MINUTES } from '../shared/simContracts'
+import { hobbyActions, hobbyEquipment } from '../shared/hobbies'
+import { hobbyStation } from '../shared/studentPlaces'
 import { campusStudents } from '../campusBridge'
 import { CampusRoutes, type CampusLocale, type CampusTopology, type Point, type WalkSample } from '../campusRoutes'
 import type { EventDefinition } from '../events/types'
@@ -11,7 +13,7 @@ import { stageControls } from './studioStageControls'
 
 type Definition = EventDefinition<any>
 type Prop = CampusLocale['props'][number]
-interface Target { locale: CampusLocale; at: Point; prop?: Prop }
+interface Target { locale: CampusLocale; at: Point; prop?: Prop; station?: ReturnType<typeof hobbyStation> }
 interface Student extends ResidentEntry { dorm: string; sample?: WalkSample }
 
 const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1])
@@ -75,6 +77,10 @@ export function createStudioStage(host: HTMLElement, campusMap: MapDocument, top
     }
     let locale = eligible[0]
     if (!locale) return
+    if (event.id === 'practice_hobby' || event.id === 'hobby_together') {
+      const station = hobbyStation(locale.id, locale.bounds)
+      if (station) return { locale, at: station.places[0].position, station }
+    }
     // Movement events have a runtime destination parameter. Use another real campus stop for that example.
     if (event.id === 'move_to' || event.id === 'resume_move') {
       locale = actor.locale === plaza.id ? routes.locales.get('indoor_library')! : plaza
@@ -92,8 +98,10 @@ export function createStudioStage(host: HTMLElement, campusMap: MapDocument, top
 
   function status(state: string, target?: Target) {
     const locale = routes.locales.get(actor.locale)
-    ui.showStatus(state, actor.member.name, locale?.name ?? actor.locale, active && poseOf(active.visual.verb),
-      target?.prop?.name, target?.prop?.id)
+    const station = target?.station
+    ui.showStatus(state, actor.member.name, locale?.name ?? actor.locale,
+      station?.hobby ?? (active && poseOf(active.visual.verb)),
+      station ? hobbyEquipment[station.hobby] : target?.prop?.name, station?.id ?? target?.prop?.id)
   }
 
   function clearScene() {
@@ -101,6 +109,7 @@ export function createStudioStage(host: HTMLElement, campusMap: MapDocument, top
     walk = 0
     for (const student of students) {
       student.member.faceToward = undefined
+      student.member.seatPropId = undefined
       student.member.thought = undefined
       student.member.verb = ''
     }
@@ -125,6 +134,14 @@ export function createStudioStage(host: HTMLElement, campusMap: MapDocument, top
       const x = target.at[0] + dx, y = target.at[1] + dy
       peer.locale = target.locale.id
       peer.sample = undefined
+      const place = target.station?.places[i + 1]
+      if (place) {
+        peer.member.at = place.position
+        peer.member.seatPropId = place.id
+        peer.member.verb = actor.member.verb
+        peer.member.faceToward = target.at
+        continue
+      }
       peer.member.at = box ? [
         Math.max(box.x + 35, Math.min(box.x1 - 35, x)), Math.max(box.y + 22, Math.min(box.y1 - 22, y)),
       ] : [x, y]
@@ -138,7 +155,8 @@ export function createStudioStage(host: HTMLElement, campusMap: MapDocument, top
     actor.sample = undefined
     actor.locale = target.locale.id
     actor.member.at = target.at
-    actor.member.verb = event.visual.verb
+    actor.member.seatPropId = target.station?.places[0].id
+    actor.member.verb = target.station ? hobbyActions[target.station.hobby] : event.visual.verb
     const peers = placePeers(event, target)
     const text = previewBubble(event, {
       agentId: actor.member.id, agentName: actor.member.name, locale: actor.locale, weather,

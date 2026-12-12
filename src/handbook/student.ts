@@ -3,11 +3,13 @@ import type { PersonalMemoryView, RecordedChatCue } from '../shared/recordingCon
 import { ReplayCampusBridge } from '../replayCampusBridge'
 import type { KnownFact, StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
 import type { StudentPersona } from '../shared/students'
+import { TIMETABLE_VERSION } from '../shared/timetable'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
 import { element, errorText, feedback, providerOptions, tickTime } from './controls'
 import { decisionPanel } from './decisions'
 import { activityTime } from './activities'
 import { modelSettings } from './models'
+import { hobbyPreview, parseHobbies, timetableHandbook } from './timetable'
 
 const tabs = ['schedule', 'memory', 'persona', 'decisions'] as const
 type Tab = typeof tabs[number]
@@ -138,7 +140,8 @@ function renderMemories(memory: PersonalMemoryView, student: StudentKernelSnapsh
       const notes = [m.summary]
       for (const intro of m.introductions ?? []) {
         const who = intro.studentId === student.id ? '自己' : (names.get(intro.studentId) ?? '同学')
-        notes.push(`${who}介绍了` + [intro.name && '姓名', intro.major && '专业'].filter(Boolean).join('和'))
+        const details = [intro.name && '姓名', intro.major && '专业', intro.hobbies?.length && '爱好（' + intro.hobbies.join('、') + '）'].filter(Boolean)
+        if (details.length) notes.push(`${who}介绍了` + details.join('和'))
       }
       if (shared?.length) notes.push('分享了' + shared.join('、'))
       return {
@@ -177,6 +180,7 @@ function renderMemories(memory: PersonalMemoryView, student: StudentKernelSnapsh
 export function studentHandbook(signal: AbortSignal, locales: Map<string, string>) {
   const options = { signal }
   const renderDecisions = decisionPanel(locales)
+  const updateTimetable = timetableHandbook(signal, locales)
   const personaForm = element<HTMLFormElement>('persona-form')
   const routing = element<HTMLFormElement>('routing-form')
   const provider = routing.elements.namedItem('provider') as HTMLSelectElement
@@ -204,6 +208,8 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
   })
 
   const personaInput = (key: string) => personaForm.elements.namedItem(key) as HTMLInputElement | HTMLTextAreaElement
+  const hobbies = personaInput('hobbies')
+  hobbies.addEventListener('input', () => hobbyPreview(hobbies.value), options)
   function showPersona(persona: StudentPersona, reset: boolean) {
     const key = JSON.stringify(persona)
     if (!reset && key === personaKey) return
@@ -215,6 +221,8 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
       if (reset || field.value === field.defaultValue) field.value = value
       field.defaultValue = value
     }
+    element('hobby-preview').hidden = meta?.timetableVersion !== TIMETABLE_VERSION
+    if (meta?.timetableVersion === TIMETABLE_VERSION) hobbyPreview(hobbies.value)
   }
 
   function resetScope() {
@@ -324,7 +332,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
     const patch = Object.fromEntries(personaFields.map(key => {
       const value = personaInput(key).value.trim()
       if (personaInput(key).type === 'number') return [key, Number(value)]
-      return [key, key === 'hobbies' ? value.split(/[、，,\n]/).map(s => s.trim()).filter(Boolean) : value]
+      return [key, key === 'hobbies' ? parseHobbies(value) : value]
     }))
     void save(personaForm, async () => {
       const result = await bridge.request<StudentPersona>('/api/students/' + id + '/persona', 'PATCH', patch, request)
@@ -360,10 +368,12 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
     students = peers
     meta = next
     updateModels(remote, peers)
+    updateTimetable(next, student, peers)
     if (changed) {
       resetScope()
-      for (const name of personaFields) personaInput(name).readOnly = !!replay
-      personaForm.querySelector<HTMLButtonElement>('button')!.hidden = !!replay
+      const readOnly = !!replay || !remote
+      for (const name of personaFields) personaInput(name).readOnly = readOnly
+      personaForm.querySelector<HTMLButtonElement>('button')!.hidden = readOnly
     }
     personaForm.hidden = !student?.persona
     const banner = element('thinking-banner')

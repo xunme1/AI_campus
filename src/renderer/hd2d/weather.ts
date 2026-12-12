@@ -484,8 +484,15 @@ export class Weather3D {
         .replace(
           '#include <project_vertex>',
           `#include <project_vertex>
-          vWeatherPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-          vWeatherUp = normalize(mat3(modelMatrix) * objectNormal).y;`
+          // Local box coordinates repeat for every balcony and roof in a city batch.
+          // Use the instance's world transform for both snow placement and slope.
+          #ifdef USE_INSTANCING
+            vWeatherPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+            vWeatherUp = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal).y;
+          #else
+            vWeatherPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vWeatherUp = normalize(mat3(modelMatrix) * objectNormal).y;
+          #endif`
         )
       shader.fragmentShader = (
         SHADE_FRAGMENT_HEAD +

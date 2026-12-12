@@ -504,12 +504,12 @@ export class HdScene {
       this.upright.push(t => city.setTilt(t))
       const shaded = new Set<THREE.Material>()
       city.group.traverse(o => {
-        if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return
+        if (!(o instanceof THREE.Mesh)) return
         for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
           if (shaded.has(material)) continue
           if (material instanceof THREE.MeshPhongMaterial) this.wettable(material)
           if (material instanceof THREE.MeshLambertMaterial)
-            this.weather.shade(material, { snow: 1, wet: 0.35 })
+            this.weather.shade(material, { snow: material.alphaTest ? 0.4 : 1, wet: 0.35 })
           shaded.add(material)
         }
       })
@@ -733,7 +733,7 @@ export class HdScene {
   private setupSun(atlas: Atlas) {
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(4096, 4096)
-    const reach = Math.hypot(atlas.canvas.width, atlas.canvas.height) / 2 + 600
+    const reach = Math.hypot(atlas.canvas.width, atlas.canvas.height) / 2 + (this.city ? 1720 : 600)
     Object.assign(this.sun.shadow.camera, {
       left: -reach,
       right: reach,
@@ -1933,8 +1933,9 @@ export class HdScene {
   private placeVillagers() {
     const spots = this.villagerPlacements.filter(p => p.visible).map(p => {
       const [px, py] = this.villagers.at(p.id)!
+      // Legacy recordings have no seat IDs and predate the dorm hobby equipment.
       const nearby = p.useNearbyProp && this.propPlacements.find(q =>
-        q.visible && (q.url || this.models?.has(q.id)) && Math.hypot(q.x - px, q.y - py) < 8)
+        q.visible && !q.id.endsWith('__hobby') && (q.url || this.models?.has(q.id)) && Math.hypot(q.x - px, q.y - py) < 8)
       const propId = p.seatPropId ?? (nearby ? nearby.id : undefined)
       const use = propId ? this.models?.useOf(propId) : undefined
       const house = this.houseAt(px, py)

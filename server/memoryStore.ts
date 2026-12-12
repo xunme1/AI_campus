@@ -15,7 +15,7 @@ export interface EnvironmentMemory {
 
 export interface DialogueMemory {
   topic?: string
-  introductions?: { studentId: string; name?: string; major?: string }[]
+  introductions?: { studentId: string; name?: string; major?: string; hobbies?: string[] }[]
   sharedFactIds?: string[]
   slots?: number
   id: string
