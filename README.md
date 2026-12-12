@@ -26,7 +26,23 @@ Open the URL printed by Vite in a browser with WebGL 2. The viewer connects to `
 
 A new campus starts at 07:30 (tick 45). Run `START_TICK=0 pnpm run server` to start a new campus at midnight. The server resumes existing state from `.local/world_state/`. To try another starting time with a separate save, set `CAMPUS_STATE_DIR` to a new directory inside this project.
 
-Playback begins when the first viewer connects. In **校园手册**, select a student and switch between **日程**, **记忆与梦境**, and **关系与人设** to inspect plans, experiences, dreams and classmates, or edit the student's persona. **模型配置** sets up named providers, a campus default and individual assignments. Use **重排** during a walk to see the remaining route resume after an interruption.
+For maintenance, start with `CAMPUS_START_PAUSED=1 pnpm run server` and press play when ready. The viewer retries a lost connection and flags a kernel version mismatch. The health endpoint and new recordings include `kernelVersion`. Older recordings remain readable. The model settings dialog and `GET /api/llm/stats` report in-memory call counts, retries, timeouts and latency by student and purpose since startup. Planning requests default to 40 seconds and other requests to 20 seconds. Explicit provider timeouts take precedence.
+
+Students use completed actions to recall meals, reading and classes. A shared meal counts toward both students' needs. Students can confirm appointments up to seven days ahead. These appear in the handbook immediately and enter each daily schedule on the agreed day.
+
+New campuses begin playback when the first viewer connects. Paused saves stay paused. In **校园手册**, select a student and use **偶遇** to try one encounter. The student may walk past, nod, or start a short conversation. A first chat lasts at most one tick and cannot create an appointment. Set initiative and receptivity separately under **关系与人设**. Inspect the schedule under **日程**, and see direct experiences, hearsay and verified facts under **记忆与梦境**. The **目标与决策** tab shows daily goals and expandable decisions, including scores, memories and fallback results. Seeking a recording also restores this view.
+
+The server automatically keeps a temporary recording of the current run across restarts. Existing worlds start recording at upgrade time. **导出录像** saves a copy through the latest complete frame and downloads JSON while the simulation continues. **录像** offers a preview that pauses playback. Resetting the world deletes the temporary recording, including any frames added since the last export, and clears the pause target. Saved and imported copies remain available.
+
+Use **自动暂停** to run for a campus duration, until a specific campus day and time, or for a countdown in real minutes. Choose **设置并播放** to start. You can close the viewer while the computer stays awake and the server runs. Campus limits use ten-minute ticks at any speed. Real time includes model waits and manual pauses. The server finishes the current frame before pausing and clears the target once reached.
+
+**模型配置** sets up named providers, a campus default and individual assignments. Use **重排** during a walk to see the remaining route resume after an interruption. Run `pnpm report:social` for ten independent seeded days and one continuous week in memory with no model or saved world.
+
+### Campus activities
+
+With the simulation kernel connected, open **校园动态** to locate a published activity on the map. Day 1 is Monday. The library photo exhibition opens Tuesday through Friday from 09:00 to 20:00. The café serves three seasonal lattes per day Wednesday through Sunday from 14:00 to 18:00. The Saturday concert runs from 19:00 to 21:00, weather permitting. The first poster goes up on Monday at 14:00.
+
+Each student discovers events independently. Open **记忆与梦境 → 环境感知** to see clues and plans. Sound is simulated as a personal text observation. No model call is needed to detect it. Choose **活动跳转** in a recording to jump directly to an event scene.
 
 ### Model configuration
 

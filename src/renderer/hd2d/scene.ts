@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import type { Atlas } from 'town-shared/mapDocument'
+import type { CampusActivity } from 'town-shared/activities'
+import { ActivityProps } from './activityProps'
 import type { DecorPlan } from '../decor'
 import { separateFeet } from '../placement'
 import { fromPx, MARGIN, OUTDOOR_SPACE, PIXEL, pxIndex, roomPoint, toPx } from '../grid'
@@ -323,6 +325,7 @@ export class HdScene {
   /** 地面光照图：所有灯、门、窗和掀开的屋子把光洒在地上，地面、墙和立牌按它受光 */
   private readonly lightmap: LightMap
   private readonly lightSources: LightSource[] = []
+  private readonly activities: ActivityProps
   /** 水面倒影（见 reflection.ts）；视野里有没有水，没有且地不湿时不画倒影 */
   private readonly reflection = new Reflection()
   private waterVisible = true
@@ -528,6 +531,8 @@ export class HdScene {
     const clear = { width: ground.width, height: ground.height, open }
     this.addTrees(decor, clear, seed)
     this.addLamps(atlas, ground.wet, ground.width, glowMap)
+    this.activities = new ActivityProps(this.flat, this.rooms, this.lightmap, glowMap)
+    this.lightSources.push(...this.activities.lights)
     this.lightmap.setSources(this.lightSources)
     // 房子、树根、灯杆、地标脚下的遮蔽烘进地面；粗格子记下哪里有水，没水时不画倒影
     if (this.landMaterial)
@@ -782,6 +787,7 @@ export class HdScene {
       this.horizon.step(t / 1000)
       this.smoke.step(t / 1000)
       this.models?.step(t / 1000)
+      this.activities.step(t / 1000)
       for (const b of this.flipbooks)
         for (const m of b.maps) m.offset.x = (Math.floor((t / 1000) * b.fps) % b.frames) / b.frames
       changed = true
@@ -1878,6 +1884,10 @@ export class HdScene {
     this.weather.setClock(minutes)
     // 名册每拍都会改时钟：等节拍再画，不打乱走路的帧距
     this.applyLight(false)
+  }
+
+  setActivities(items: readonly CampusActivity[]) {
+    if (this.activities.update(items)) this.request()
   }
 
   /** 赏景（选镇页的预览，没有世界）：玩家拖到的时刻和点的天气。从此地面湿度、积雪不按游戏分钟累积，

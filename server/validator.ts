@@ -1,4 +1,5 @@
 import type { CampusTopology } from '../src/campusRoutes'
+import { isSpecialOrder } from './environment/interactions'
 import { campusEventRegistry, type EventCheckContext } from '../src/events'
 import type { CampusWeather } from '../src/shared/protocol'
 import {
@@ -35,7 +36,20 @@ function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: s
   if (eventId === 'propose_social_event' || (!confirmed && (args.appointment_id !== undefined || needsPartner))) {
     return { ok: false as const, reason: '双人活动需要先在当面交谈中发出邀请，等对方同意后再加入双方日程。' }
   }
-  const result = campusEventRegistry.validateCall(eventId, checkContext(ctx, tick, locale), args)
+  const check = checkContext(ctx, tick, locale)
+  if (isSpecialOrder({ eventId, args }, ctx.day)) {
+    return { ok: false as const, reason: '普通点单暂不支持这个品名，请先到店查看实际菜单。' }
+  }
+  if (eventId === 'join_activity') {
+    // Validate the student's knowledge, never the world's private calendar.
+    // A previously committed step is checked against actual conditions on arrival.
+    const known = ctx.activityOptions?.filter(option => option.action === 'join_activity' && option.locale === locale &&
+      option.day <= ctx.day && ctx.day <= option.untilDay && option.startTick <= tick && tick < option.endTick)
+    if (confirmed) check.canJoinActivity = () => true
+    else if (known?.length) check.canJoinActivity = (id, slots) =>
+      known.some(option => option.id === id && tick + slots <= option.endTick)
+  }
+  const result = campusEventRegistry.validateCall(eventId, check, args)
   const target = args.target_locale
   if (eventId === 'move_to' && typeof target === 'string' && target.length > 0) {
     if (target === locale) return { ok: false as const, reason: `已经在 ${locale}，请删除这一步移动。` }
@@ -58,6 +72,16 @@ function isArgs(value: unknown): value is ScheduleStep['args'] {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Both planner entry points store complete steps. Only fill omissions, never correct a conflicting value. */
+export function normalizeStepDuration(step: ScheduleStep): ScheduleStep {
+  if (!step || !isArgs(step.args) || !Number.isInteger(step.startTick) || !Number.isInteger(step.endTick)) return step
+  const slots = step.slots === undefined ? step.endTick - step.startTick : step.slots
+  if (step.args.slots === undefined && campusEventRegistry.get(step.eventId)?.timing.kind === 'bounded') {
+    return { ...step, slots, args: { ...step.args, slots } }
+  }
+  return step.slots === undefined ? { ...step, slots } : step
+}
+
 export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult {
   const issues: ValidationIssue[] = []
   const issue = (stepIndex: number, code: string, message: string) => issues.push({ stepIndex, code, message })
@@ -73,16 +97,17 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
   }
   if (!knownLocale(ctx, locale)) issue(-1, 'unknown_locale', `日程起点 ${locale} 不在校园拓扑中。`)
 
-  for (const [i, step] of ctx.schedule.entries()) {
+  for (const [i, submitted] of ctx.schedule.entries()) {
+    const step = normalizeStepDuration(submitted)
     if (!step || !isArgs(step.args) || typeof step.eventId !== 'string' || typeof step.locale !== 'string' ||
         typeof step.startTick !== 'number' || typeof step.endTick !== 'number' || typeof step.slots !== 'number' ||
         (step.note !== undefined && typeof step.note !== 'string')) {
-      issue(i, 'invalid_schedule', '每步必须提供字符串 eventId 和 locale、数字 startTick、endTick 和 slots，以及 args 参数对象。如填写 note，请使用文本。')
+      issue(i, 'invalid_schedule', '每步须提供字符串 eventId 和 locale、整数 startTick 和 endTick、args 参数对象。可省略 slots。如填写 note，请使用文本。')
       continue
     }
     if (!Number.isInteger(step.startTick) || !Number.isInteger(step.endTick) ||
         !Number.isInteger(step.slots) || step.slots < 1 || step.endTick !== step.startTick + step.slots) {
-      issue(i, 'invalid_ticks', `起止帧和 slots 必须是整数，slots 至少为 1，结束帧应等于开始帧 ${step.startTick} 加时长 ${step.slots}。`)
+      issue(i, 'invalid_ticks', '起止帧必须是递增的整数。请省略 slots，或确保其与 endTick - startTick 一致。')
     }
     const gap = step.startTick - tick
     if (gap < 0 || (gap > 0 && !ctx.allowGaps)) {
@@ -93,7 +118,7 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
       issue(i, 'day_boundary', `本步超出当日边界，起止帧必须落在 0 到 ${TICKS_PER_DAY} 之间。`)
     }
     if (!knownLocale(ctx, step.locale)) issue(i, 'unknown_locale', `校园拓扑中没有地点 ${step.locale}。`)
-    if (step.locale !== locale && ctx.allowGaps && ctx.reachableAnchors?.has(step) && !trip) {
+    if (step.locale !== locale && ctx.allowGaps && ctx.reachableAnchors?.has(submitted) && !trip) {
       const cost = ctx.topology.slots_10min[locale]?.[step.locale]
       if (!Number.isInteger(cost) || gap < cost) {
         issue(i, 'unreachable_anchor', `从 ${locale} 走到已安排的 ${step.locale} 需要 ${cost ?? '未知'} 帧，第 ${step.startTick} 帧前只剩 ${gap} 帧。请留足步行时间。`)
@@ -107,15 +132,19 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
     const overnightFragment = ctx.allowGaps && step.eventId === 'sleep_in_dorm' && step.args.slots === 1 &&
       (step.startTick === 0 || step.endTick === TICKS_PER_DAY)
     // An already reserved chat is checked again against actual occupants when its start time arrives.
-    const futureChat = ctx.committedSteps?.has(step) && step.startTick > ctx.currTick && step.eventId === 'initiate_chat'
-    const anchoredPair = typeof step.args.appointment_id === 'string' && ctx.committedSteps?.has(step)
+    const committed = ctx.committedSteps?.has(submitted)
+    const futureChat = committed && step.startTick > ctx.currTick && step.eventId === 'initiate_chat'
+    const anchoredPair = typeof step.args.appointment_id === 'string' && committed
+    const existingVisit = step.eventId === 'join_activity' && committed
     const callContext = anchoredPair || futureChat ? { ...ctx, currLocale: locale,
       nearbyAgentIds: [String(anchoredPair ? step.args.partner_id : step.args.target_id)] } : ctx
     const result = checkCall(callContext, step.startTick, locale, step.eventId,
-      overnightFragment ? { ...step.args, slots: 2 } : step.args, anchoredPair)
+      overnightFragment ? { ...step.args, slots: 2 } : step.args, anchoredPair || existingVisit)
     if (!result.ok) issue(i, 'invalid_event', result.reason)
-    else if (step.slots !== (overnightFragment ? 1 : result.slots)) {
-      issue(i, 'slot_mismatch', `${step.eventId} 从 ${locale} 开始应耗时 ${result.slots} 帧，收到 ${step.slots}。请同步修改 slots 和结束帧。`)
+    else if (step.args.slots !== undefined && step.args.slots !== step.slots) {
+      issue(i, 'slot_mismatch', `args.slots 与起止帧不符。请删除 args.slots，时长将按起止帧自动计算为 ${step.slots} 帧。`)
+    } else if (step.slots !== (overnightFragment ? 1 : result.slots)) {
+      issue(i, 'slot_mismatch', `${step.eventId} 从 ${locale} 开始应耗时 ${result.slots} 帧，收到 ${step.slots}。请调整结束帧和后续起止帧。`)
     }
 
     if (step.eventId === 'resume_move') {
@@ -213,8 +242,11 @@ export function repairSchedule(ctx: ScheduleParams): ScheduleStep[] {
       const desired = Number.isFinite(step.slots) ? Math.round(step.slots) : minSlots
       args.slots = Math.min(maxSlots, TICKS_PER_DAY - earliest, Math.max(minSlots, desired))
     }
-    const call = checkCall(ctx, earliest, target, def.id, args)
-    if (!call.ok || earliest + call.slots > TICKS_PER_DAY) continue
+    // Activities may not have opened at the earliest possible arrival.
+    const planned = def.id === 'join_activity' && Number.isInteger(step.startTick)
+      ? Math.max(earliest, step.startTick) : earliest
+    const call = checkCall(ctx, planned, target, def.id, args)
+    if (!call.ok || planned + call.slots > TICKS_PER_DAY) continue
     if (Number.isInteger(step.startTick) && step.startTick > earliest && step.startTick + call.slots <= TICKS_PER_DAY) {
       cursor.fillUntil(step.startTick - travel)
     }
@@ -252,6 +284,7 @@ export async function runValidationBarrier(world: BarrierWorld, agentIds: readon
       interruptedTrip: student.interruptedTrip && { ...student.interruptedTrip },
       nearbyAgentIds: world.students.filter(other => other.id !== id && other.locale === currLocale && !other.destination).map(other => other.id),
       requestedDestination: world.requestedDestination,
+      activityOptions: student.activityOptions && structuredClone(student.activityOptions),
     }
     let errors: ValidationIssue[] | undefined
     let schedule: ScheduleStep[] = []
@@ -261,6 +294,7 @@ export async function runValidationBarrier(world: BarrierWorld, agentIds: readon
           ? await planner.replanRemaining(ctx, errors)
           : await planner.planDay(ctx, errors)
         world.signal?.throwIfAborted()
+        if (Array.isArray(schedule)) schedule = schedule.map(normalizeStepDuration)
         const result = validateSchedule({ ...ctx, schedule })
         if (result.ok) return { student, schedule, errors, attempts: attempt, repaired: false }
         errors = result.issues

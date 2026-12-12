@@ -2,15 +2,18 @@ import {
   createTownMap, studentPortrait, type CameraPreset, type MapDocument, type ResidentEntry,
 } from './renderer'
 import type { CampusWeather } from './shared/protocol'
+import { weekday, type CampusActivity } from './shared/activities'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
 import type { CampusTopology } from './campusRoutes'
 import { WebSocketCampusBridge } from './wsCampusBridge'
 import { ReplayCampusBridge } from './replayCampusBridge'
-import { BASE_MS_PER_TICK, SLOT_MINUTES, type SocialAppointmentSummary, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
+import { BASE_MS_PER_TICK, KERNEL_VERSION, SLOT_MINUTES, type SocialAppointmentSummary, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
 import { campusEventRegistry } from './events'
 import { element, errorText, feedback } from './handbook/controls'
 import { studentHandbook } from './handbook/student'
+import { activityHandbook } from './handbook/activities'
 import { recordingHandbook } from './handbook/replay'
+import { pauseControls } from './handbook/autoPause'
 import './sandbox.css'
 
 if (import.meta.env.DEV) {
@@ -59,9 +62,12 @@ const appointmentStatus: Record<SocialAppointmentSummary['status'], string> = {
 function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnapshot | undefined,
     locales: Map<string, string>, peers: readonly StudentKernelSnapshot[], replay: boolean) {
   const badge = element('connection-mode')
-  badge.textContent = replay ? '只读回放' : meta?.recording?.active ? `录制 ${meta.recording.frameCount} 帧`
+  badge.textContent = replay ? '只读回放' : meta?.recording?.active ? `${meta.recording.temporary ? '暂存' : '录制'} ${meta.recording.frameCount} 帧`
     : meta ? '内核在线' : '离线演示'
-  badge.title = meta ? `每帧 ${meta.slotMinutes} 分钟` : '当前使用离线演示，启动校园内核后刷新页面即可连接'
+  badge.title = meta ? `每帧 ${meta.slotMinutes} 分钟 · 内核 ${meta.kernelVersion ?? '版本未记录'}` : '当前使用离线演示，启动校园内核后刷新页面即可连接'
+  const warning = element('kernel-version-warning')
+  warning.hidden = !meta || replay || meta.kernelVersion === KERNEL_VERSION
+  if (!warning.hidden) warning.textContent = `内核（${meta?.kernelVersion ?? '旧版'}）和页面（${KERNEL_VERSION}）版本不一致，请重启校园内核并刷新页面。`
   badge.classList.toggle('online', !!meta)
   element('local-clock').hidden = !!meta
   element('time-adjust').hidden = !!meta
@@ -71,7 +77,7 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   element('kernel-inspector').hidden = !meta || !student
   if (!meta) return
   const clock = (tick: number) => timeText(tick * meta.slotMinutes)
-  element('kernel-day').textContent = `第 ${meta.day} 天`
+  element('kernel-day').textContent = `第 ${meta.day} 天 · ${weekday(meta.day)}`
   element('kernel-clock').textContent = clock(meta.tickInDay)
   const planning = meta.barrierStatus === 'planning'
   element('kernel-tick').textContent = planning ? '思考中…' : `${meta.tickInDay} / ${meta.ticksPerDay} 帧`
@@ -85,13 +91,14 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   const encounter = element<HTMLButtonElement>('encounter')
   encounter.disabled = replay || planning || encounter.getAttribute('aria-busy') === 'true'
   const peerName = (id: string) => peers.find(peer => peer.id === id)?.name ?? id
-  const appointments = (meta.appointments ?? []).filter(a => a.day === meta.day && a.participantIds.includes(student.id))
-    .sort((a, b) => a.startTick - b.startTick)
+  const appointments = (meta.appointments ?? []).filter(a => a.day >= meta.day && a.participantIds.includes(student.id))
+    .sort((a, b) => a.day - b.day || a.startTick - b.startTick)
   element('today-appointments').hidden = !appointments.length
   element('appointment-list').replaceChildren(...appointments.map(a => {
     const item = document.createElement('li')
     const withWhom = a.participantIds.filter(id => id !== student.id).map(peerName).join('、')
-    item.textContent = `${clock(a.startTick)} · ${a.title} · ${withWhom}（${appointmentStatus[a.status]}）`
+    const when = a.day === meta.day ? '今天' : a.day === meta.day + 1 ? '明天' : `第 ${a.day} 天 · ${weekday(a.day)}`
+    item.textContent = `${when} ${clock(a.startTick)} · ${a.title} · ${withWhom}（${appointmentStatus[a.status]}）`
     return item
   }))
   for (const stat of ['energy', 'hunger'] as const) {
@@ -107,7 +114,9 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
     const walking = step.eventId === 'move_to' || step.eventId === 'resume_move'
     const place = walking ? String(step.args.target_locale) : step.locale
     const verb = step.eventId === 'resume_move' ? '继续前往' : campusEventRegistry.get(step.eventId)?.visual.verb ?? step.eventId
-    const li = timelineEntry(`${clock(step.startTick)}–${clock(step.endTick)}`, `${verb} · ${locales.get(place) ?? place}`)
+    const activity = step.eventId === 'join_activity'
+      ? student.knownFacts?.find(f => f.kind === 'activity' && f.id === step.args.activity_id) : undefined
+    const li = timelineEntry(`${clock(step.startTick)}–${clock(step.endTick)}`, `${activity?.title ?? verb} · ${locales.get(place) ?? place}`)
     if (typeof step.args.appointment_id === 'string') {
       const appointment = appointments.find(a => a.id === step.args.appointment_id)
       const partner = typeof step.args.partner_id === 'string' ? peerName(step.args.partner_id) : ''
@@ -138,6 +147,7 @@ function connectViewer(
   map: ReturnType<typeof createTownMap>,
   bridge: CampusBridge,
   topology: CampusTopology,
+  address: string,
 ) {
   const studentList = element('students')
   const guide = element('guide')
@@ -165,7 +175,18 @@ function connectViewer(
   let liveGuideExpanded = true
 
   const updateHandbook = studentHandbook(listeners.signal, locales)
+  const updatePause = pauseControls(listeners.signal)
+  function focusActivity(activity: CampusActivity) {
+    if (compact.matches) {
+      setExpanded(false)
+      toggle.focus({ preventScroll: true })
+    }
+    follow(null)
+    map.focusActivity(activity)
+  }
+  const updateActivities = activityHandbook(listeners.signal, locales, focusActivity)
   const updateRecordings = recordingHandbook(listeners.signal, {
+    focusActivity,
     enter(recording) {
       if (!(live instanceof WebSocketCampusBridge) || !live.connected) return
       const replay = new ReplayCampusBridge(recording, topology)
@@ -191,7 +212,9 @@ function connectViewer(
     const replay = bridge instanceof ReplayCampusBridge ? bridge : undefined
     const remote = bridge instanceof WebSocketCampusBridge && meta ? bridge : undefined
     updateRecordings(remote, replay, meta)
+    updatePause(remote, meta)
     updateHandbook(replay ?? remote, meta, selected, kernelStudents)
+    updateActivities(frame?.activities, meta)
     renderInspector(meta, kernelStudents.find(s => s.id === selected), locales, kernelStudents, !!replay)
   }
 
@@ -324,6 +347,8 @@ function connectViewer(
     }
     const first = !frame
     frame = next
+    map.setActivities(next.activities)
+    updateActivities(next.activities, meta)
     map.update(next.students.map(asResident), first || next.snap)
     if (!(bridge instanceof ReplayCampusBridge) || first) showProfiles(next.students)
     showDetails()
@@ -356,20 +381,40 @@ function connectViewer(
   }
   bindSource(bridge)
   const message = element('kernel-message')
-  if (bridge instanceof WebSocketCampusBridge) {
-    const remote = bridge
+  function watchConnection(remote: WebSocketCampusBridge) {
     remote.onCommandError = text => {
       message.textContent = text
       message.hidden = false
     }
-    remote.onDisconnect = () => {
+    remote.onDisconnect = async () => {
+      if (listeners.signal.aborted || live !== remote) return
       remote.dispose()
-      live = new LocalCampusBridge(topology)
-      if (bridge === remote) bindSource(live)
+      const offline = new LocalCampusBridge(topology)
+      live = offline
+      if (bridge === remote) bindSource(offline)
       message.hidden = true
-      notice.textContent = '校园内核已断开，已切换到离线演示。'
+      notice.textContent = '内核连接中断，暂时显示离线演示，正在重连…'
+      for (const wait of [500, 1000, 2000, 4000, 8000, 12000]) {
+        await new Promise(resolve => window.setTimeout(resolve, wait))
+        if (listeners.signal.aborted || live !== offline) return
+        const next = await WebSocketCampusBridge.connect(address).catch(() => undefined)
+        if (!next) continue
+        if (listeners.signal.aborted || live !== offline || !next.connected) {
+          next.dispose()
+          return
+        }
+        live = next
+        watchConnection(next)
+        // Keep a read-only replay at the viewer's chosen frame.
+        if (bridge === offline) bindSource(next)
+        offline.dispose()
+        notice.textContent = '已重新连接校园内核。'
+        return
+      }
+      notice.textContent = '暂时无法连接内核，已切换到离线演示。内核启动后刷新页面即可连接。'
     }
   }
+  if (bridge instanceof WebSocketCampusBridge) watchConnection(bridge)
   element('play-pause').addEventListener('click', () =>
     bridge.dispatchKernel?.({ type: meta?.running ? 'pause' : 'play' }), options)
   element('step-once').addEventListener('click', () => bridge.dispatchKernel?.({ type: 'step_once' }), options)
@@ -394,7 +439,7 @@ function connectViewer(
       const result = await remote.request<{ message: string; initiatorId?: string; status: string }>(
         '/api/social/encounter', 'POST', { initiatorId }, listeners.signal)
       if (remote !== bridge || selected !== initiatorId) return
-      if (result.initiatorId) select(result.initiatorId)
+      if (result.status === 'started' && result.initiatorId === initiatorId) select(initiatorId)
       const paused = result.status === 'started' && !meta?.running
       feedback(result.message + (paused ? ' 点击播放或单步继续对话。' : ''))
     } catch (error) {
@@ -466,7 +511,7 @@ async function start() {
     const [remote] = await Promise.all([connection, map.ready])
     const bridge = remote?.connected ? remote : new LocalCampusBridge(topology)
     element('step-once').textContent = `单步 +${SLOT_MINUTES}分`
-    const stop = connectViewer(map, bridge, topology)
+    const stop = connectViewer(map, bridge, topology, address)
     window.addEventListener('pagehide', event => { if (!event.persisted) stop() })
     import.meta.hot?.dispose(stop)
   } catch (error) {

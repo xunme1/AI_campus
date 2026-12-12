@@ -2461,6 +2461,14 @@ function drawFrame(
     }
 }
 
+export function standingFrame(look: Look) {
+  const frame = document.createElement('canvas')
+  frame.width = FRAME_W
+  frame.height = FRAME_H
+  drawFrame(frame.getContext('2d')!, 0, 0, look, palette(look), 'down', 0, false)
+  return frame
+}
+
 /** 头像：正面站姿的头和肩，23×23 格放大 4 倍；从头顶上方 3 行裁起（大葱头的叶尖裁掉一截） */
 const CROP = { x: 1, y: OY - 3, size: 23 }
 const ZOOM = 4
@@ -2468,11 +2476,7 @@ const portraits = new Map<string, string>()
 export function villagerPortrait(key: string): string {
   let url = portraits.get(key)
   if (url) return url
-  const look = lookOf(key)
-  const frame = document.createElement('canvas')
-  frame.width = FRAME_W
-  frame.height = FRAME_H
-  drawFrame(frame.getContext('2d')!, 0, 0, look, palette(look), 'down', 0, false)
+  const frame = standingFrame(lookOf(key))
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = CROP.size * ZOOM
   const ctx = canvas.getContext('2d')!

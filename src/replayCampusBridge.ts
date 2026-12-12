@@ -1,6 +1,7 @@
 import type { CampusBridge, CampusCommand } from './campusBridge'
 import { CampusRoutes, walkProgress, type CampusTopology } from './campusRoutes'
 import type { CampusWorldFrame } from './shared/protocol'
+import type { CampusActivity } from './shared/activities'
 import type { CampusRecording, RecordedWalk, RecordingMarker } from './shared/recordingContracts'
 import { BASE_MS_PER_TICK, SLOT_MINUTES, TICKS_PER_DAY, type StudentKernelSnapshot, type WorldMeta } from './shared/simContracts'
 
@@ -75,6 +76,22 @@ export class ReplayCampusBridge implements CampusBridge {
   }
 
   getStudentMemory(id: string) { return structuredClone(this.current.memories[id]) }
+  /** Only index the recorded scenes. Old recordings never borrow today's calendar. */
+  getActivityMoments() {
+    const moments: { index: number; day: number; tick: number; activity: CampusActivity }[] = []
+    const seen = new Set<string>()
+    for (const [index, frame] of this.recording.frames.entries()) {
+      for (const activity of frame.activities ?? []) {
+        if (activity.phase === 'announced' || activity.phase === 'closed') continue
+        const daily = activity.kind === 'concert' ? '' : frame.day
+        const key = [activity.id, daily, activity.phase, activity.remaining === 0].join('/')
+        if (seen.has(key)) continue
+        seen.add(key)
+        moments.push({ index, day: frame.day, tick: frame.tickInDay, activity })
+      }
+    }
+    return moments
+  }
   getRelationships() { return structuredClone(this.current.relationships) }
   getBulletinBoards() { return structuredClone(this.current.bulletinBoards) }
   getChatLinesInSlot() { return structuredClone(this.current.chatLinesInSlot) }
@@ -82,6 +99,7 @@ export class ReplayCampusBridge implements CampusBridge {
   private meta(): WorldMeta {
     const frame = this.current
     return { day: frame.day, tickInDay: frame.tickInDay, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY,
+      kernelVersion: this.recording.kernelVersion,
       running: this.playing, msPerTick: BASE_MS_PER_TICK / this.speed, barrierStatus: 'ready', barrierSummary: '录像回放',
       appointments: frame.appointments, activeChats: frame.activeChats }
   }
@@ -122,7 +140,8 @@ export class ReplayCampusBridge implements CampusBridge {
       }
       return student
     })
-    return { tick: ++this.sequence, minutes: frame.tickInDay * SLOT_MINUTES, weather: frame.weather, students, snap }
+    return { tick: ++this.sequence, minutes: frame.tickInDay * SLOT_MINUTES, weather: frame.weather, students, snap,
+      activities: frame.activities }
   }
 
   subscribe(listener: FrameListener) {

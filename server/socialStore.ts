@@ -15,6 +15,7 @@ export interface SocialAppointment extends SocialAppointmentSummary {
 
 export type PairCooldown = Record<string, { day: number; untilTick: number }>
 export interface ChatLine {
+  factId?: string
   speakerId: string
   speakerName: string
   text: string
@@ -23,6 +24,12 @@ export interface ChatLine {
 }
 
 export interface ActiveChatSession extends ActiveChatSummary {
+  leadFactId?: string
+  endSource?: 'rule' | 'model' | 'fallback'
+  scores?: Record<string, number>
+  attemptedInvitation?: boolean
+  /** Keep the local dialogue consistent across turns and process restarts. */
+  exchange?: [string, string, string, string, string]
   /** Manual encounters may begin between playback frames of the first slot. */
   startFraction?: number
   lines: ChatLine[]
@@ -35,6 +42,9 @@ export interface SocialSnapshot {
   appointments: SocialAppointment[]
   activeChats: ActiveChatSession[]
   cooldowns: PairCooldown
+  /** Eligible on the previous scan, including pairs which missed the opportunity draw. */
+  contacts?: string[]
+  attempted?: { at: number; ids: string[] }
 }
 
 const empty = (): SocialSnapshot => ({ appointments: [], activeChats: [], cooldowns: {} })
@@ -60,6 +70,18 @@ export class SocialStore {
 
   appointmentsForDay(day: number) {
     return structuredClone(this.data.appointments.filter(a => a.day === day))
+  }
+
+  /** The handbook includes today's results and outstanding plans beyond today. */
+  visibleAppointments(day: number) {
+    return structuredClone(this.data.appointments.filter(a => a.day === day
+      || (a.day > day && (a.status === 'accepted' || a.status === 'active')))
+      .sort((a, b) => a.day - b.day || a.startTick - b.startTick))
+  }
+
+  upcomingFor(studentId: string, day: number) {
+    return this.visibleAppointments(day).filter(a => a.participantIds.includes(studentId)
+      && (a.status === 'accepted' || a.status === 'active'))
   }
 
   appointment(id: string) {
@@ -93,6 +115,25 @@ export class SocialStore {
   isOnCooldown(a: string, b: string, day: number, tick: number) {
     const mark = this.data.cooldowns[pairKey(a, b)]
     return !!mark && day >= mark.day && (day - mark.day) * TICKS_PER_DAY + tick < mark.untilTick
+  }
+
+  entered(pairs: { a: { id: string }; b: { id: string }; locale: string }[]) {
+    const previous = new Set(this.data.contacts)
+    const contacts = pairs.map(({ a, b, locale }) => pairKey(a.id, b.id) + '@' + locale)
+    const fresh = contacts.map(key => !previous.has(key))
+    if (contacts.length !== previous.size || fresh.some(Boolean)) this.commit({ ...this.data, contacts })
+    return fresh
+  }
+
+  attempted(id: string, day: number, tick: number) {
+    const last = this.data.attempted
+    return last?.at === day * TICKS_PER_DAY + tick && last.ids.includes(id)
+  }
+
+  markAttempt(a: string, b: string, day: number, tick: number) {
+    const at = day * TICKS_PER_DAY + tick
+    const ids = this.data.attempted?.at === at ? this.data.attempted.ids : []
+    this.commit({ ...this.data, attempted: { at, ids: [...ids, a, b] } })
   }
 
   setCooldown(a: string, b: string, day: number, untilTick: number) {

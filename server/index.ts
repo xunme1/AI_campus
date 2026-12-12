@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { Readable } from 'node:stream'
 import { DEFAULT_STATE_DIR } from './stateFiles'
 import { WebSocket, WebSocketServer } from 'ws'
-import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg, type WorldResetOptions } from '../src/shared/simContracts'
+import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg, type WorldResetOptions, type PauseRequest } from '../src/shared/simContracts'
 import { CampusSimulationEngine } from './engine'
 import { RecordingError } from './recordingStore'
 import { watchCustomCatalog } from './customCatalog'
@@ -20,8 +20,14 @@ function requestObject(value: unknown) {
   return value as Record<string, unknown>
 }
 
+function recordingId(value: unknown): string | undefined {
+  if (value === undefined) return
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请指定当前录像编号。')
+  return value
+}
+
 function resetOptions(value: unknown): WorldResetOptions {
-  const { startTick, resetPersonas, recordingAction, autoRecord, recordingTitle } = requestObject(value)
+  const { startTick, resetPersonas, recordingAction, autoRecord, recordingTitle, expectedRecordingId } = requestObject(value)
   if (startTick !== undefined &&
       (typeof startTick !== 'number' || !Number.isInteger(startTick) || startTick < 0 || startTick >= TICKS_PER_DAY)) {
     throw new Error('重置时的起始帧必须是 0～143 的整数')
@@ -32,7 +38,8 @@ function resetOptions(value: unknown): WorldResetOptions {
   if (recordingAction !== undefined && recordingAction !== 'save' && recordingAction !== 'discard') {
     throw new Error('请选择保存或放弃当前录像')
   }
-  return { startTick, resetPersonas, recordingAction, autoRecord, recordingTitle }
+  return { startTick, resetPersonas, recordingAction, autoRecord, recordingTitle,
+    ...(expectedRecordingId !== undefined && { expectedRecordingId: recordingId(expectedRecordingId) }) }
 }
 
 export function parseCommand(input: string): ClientToServerMsg {
@@ -127,12 +134,25 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
         case '/api/relationships': return json(engine.getRelationships())
         case '/api/social': return json(engine.getSocialState())
         case '/api/llm/config': return json(engine.getLlmConfig())
+        case '/api/llm/stats': return json(engine.getLlmStats())
       }
+    }
+    if (method === 'PUT' && path === '/api/world/auto-pause') {
+      const { target, play, expectedRecordingId } = requestObject(await jsonBody(request))
+      if (play !== undefined && typeof play !== 'boolean') throw new Error('播放设置必须为布尔值。')
+      return json(await engine.setAutoPause(target as PauseRequest, play, recordingId(expectedRecordingId)))
     }
     if (method === 'POST') {
       switch (path) {
         case '/api/world/reset':
           return json(await engine.resetWorld(resetOptions(request.body ? await jsonBody(request) : {})))
+        case '/api/recordings/export': {
+          const { id, title } = requestObject(await jsonBody(request))
+          const expected = recordingId(id)
+          if (!expected) throw new Error('请指定当前录像编号。')
+          if (title !== undefined && typeof title !== 'string') throw new Error('录像标题必须为文字')
+          return json(engine.exportRecording(expected, title))
+        }
         case '/api/recordings/start': {
           const { title } = requestObject(request.body ? await jsonBody(request) : {})
           if (title !== undefined && typeof title !== 'string') throw new Error('录像标题必须为文字')
@@ -227,7 +247,8 @@ async function startServer() {
 
   const sockets = new WebSocketServer({ server: http, maxPayload: 16 * 1024,
     verifyClient: (info: { origin: string }) => localViewer(info.origin || null) })
-  let firstViewer = true
+  // Maintenance restarts can leave a paused world untouched when the handbook reconnects.
+  let firstViewer = process.env.CAMPUS_START_PAUSED !== '1'
   sockets.on('connection', socket => {
     function send(message: ServerToClientMsg) {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))

@@ -1,4 +1,5 @@
 import { inflateRecording } from '../shared/recordingCodec'
+import type { CampusActivity } from '../shared/activities'
 import type { CampusRecording, RecordingMarker, RecordingSummary, StoredCampusRecording } from '../shared/recordingContracts'
 import type { WorldMeta } from '../shared/simContracts'
 import type { ReplayCampusBridge } from '../replayCampusBridge'
@@ -39,6 +40,7 @@ function download(recording: StoredCampusRecording) {
 }
 
 export function recordingHandbook(signal: AbortSignal, actions: {
+  focusActivity: (activity: CampusActivity) => void
   enter: (recording: CampusRecording) => void
   exit: () => void
   select: (studentId: string) => void
@@ -51,32 +53,54 @@ export function recordingHandbook(signal: AbortSignal, actions: {
   const resetStatus = element('reset-feedback')
   const title = element<HTMLInputElement>('recording-title')
   const file = element<HTMLInputElement>('recording-file')
-  const stripToggle = element<HTMLButtonElement>('record-toggle')
-  const libraryToggle = element<HTMLButtonElement>('library-record-toggle')
-  const discard = element<HTMLInputElement>('reset-discard')
+  const stripExport = element<HTMLButtonElement>('record-toggle')
+  const libraryExport = element<HTMLButtonElement>('library-record-toggle')
+  const resetExport = element<HTMLButtonElement>('reset-export')
+  const preview = element<HTMLButtonElement>('record-preview')
+  const confirmReset = element<HTMLButtonElement>('confirm-reset')
+  const recordForm = element<HTMLFormElement>('record-form')
+  const range = element('record-range')
   const slider = element<HTMLInputElement>('replay-slider')
   const dockPlay = element<HTMLButtonElement>('replay-play')
   const bookmarks = element('replay-markers')
+  const activityJump = element<HTMLSelectElement>('replay-activities')
+  let moments: ReturnType<ReplayCampusBridge['getActivityMoments']> = []
   const speeds = document.querySelectorAll<HTMLButtonElement>('[data-replay-speed]')
   let live: WebSocketCampusBridge | undefined
   let replay: ReplayCampusBridge | undefined
   let recording: WorldMeta['recording']
+  let resetRecordingId: string | undefined
   let busy = false
   let listRequest = 0
 
+  activityJump.addEventListener('change', () => {
+    const moment = moments[activityJump.selectedIndex - 1]
+    activityJump.selectedIndex = 0
+    if (!replay || !moment) return
+    replay.pause()
+    replay.seek(moment.index)
+    actions.focusActivity(moment.activity)
+  }, options)
+
+  function temporaryId() {
+    return recording?.active && recording.temporary ? recording.id : undefined
+  }
+
   function renderControls() {
-    const active = recording?.active === true
-    const label = active ? `■ 停止录制 · ${recording?.frameCount} 帧` : '● 开始录制'
-    for (const button of [stripToggle, libraryToggle]) {
-      button.textContent = button === stripToggle ? (active ? '停止录制' : '录制') : label
-      button.title = label
-      button.setAttribute('aria-label', label)
-      button.classList.toggle('recording', active)
-      button.disabled = busy || !live
+    const id = temporaryId()
+    const unavailable = !live || !id
+    stripExport.disabled = libraryExport.disabled = preview.disabled = title.disabled = busy || unavailable
+    stripExport.title = id ? '保存本轮至录像库并下载 JSON，仿真继续运行' : '自动录像暂不可用，请检查内核版本'
+    recordForm.hidden = unavailable
+    element('record-unavailable').hidden = !unavailable
+    if (library.open && id && recording) {
+      const { startDay, startTick, frameCount, markerCount } = recording
+      const since = startDay !== undefined && startTick !== undefined ? dayTime(startDay, startTick) + ' 起 · ' : ''
+      range.textContent = `${since}${frameCount} 帧 · ${markerCount} 个标记`
     }
-    title.disabled = active
-    element<HTMLButtonElement>('confirm-reset').disabled = busy
-    element('reset-active').hidden = !active
+    element('reset-active').hidden = unavailable
+    confirmReset.disabled = resetExport.disabled = busy || unavailable || resetRecordingId !== id
+    element<HTMLButtonElement>('import-recording').disabled = busy
   }
 
   async function run(target: HTMLElement, work: (remote: WebSocketCampusBridge) => Promise<void>) {
@@ -98,12 +122,28 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     }
   }
 
+  function readRecording(remote: WebSocketCampusBridge, id: string) {
+    return remote.request<StoredCampusRecording>('/api/recordings/' + encodeURIComponent(id) + '?compact=1', 'GET', undefined, signal)
+  }
+
+  function playRecording(id: string) {
+    void run(status, async remote => {
+      const stored = await readRecording(remote, id)
+      if (remote !== live || !library.open) return
+      if (stored.temporary && id !== temporaryId()) throw new Error('校园已重置，请重新选择录像。')
+      const recording = inflateRecording(stored)
+      library.close()
+      actions.enter(recording)
+    })
+  }
+
   function recordingRow(summary: RecordingSummary) {
     const row = document.createElement('li')
     const heading = document.createElement('strong')
     heading.textContent = summary.title
     const span = document.createElement('p')
     span.textContent = `${dayTime(summary.startDay, summary.startTick)} → ${dayTime(summary.endDay, summary.endTick)} · ${summary.frameCount} 帧${formatSize(summary.fileSizeBytes)}`
+    span.textContent += summary.kernelVersion ? ' · 内核 ' + summary.kernelVersion : ' · 旧录像，版本未记录'
     const stats = document.createElement('p')
     stats.textContent = `💬 ${summary.chatCount} 对话 · 🤝 ${summary.appointmentCount} 约会 · 🌙 ${summary.dreamCount} 梦境`
     const models = document.createElement('div')
@@ -119,12 +159,7 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     edit.hidden = true
     edit.className = 'record-edit'
     const path = '/api/recordings/' + encodeURIComponent(summary.id)
-    const open = makeButton('回放', () => void run(status, async remote => {
-      const stored = await remote.request<StoredCampusRecording>(path + '?compact=1', 'GET', undefined, signal)
-      if (remote !== live || !library.open) return
-      library.close()
-      actions.enter(inflateRecording(stored))
-    }))
+    const open = makeButton('回放', () => playRecording(summary.id))
     const rename = makeButton('重命名', () => {
       const input = document.createElement('input')
       input.required = true
@@ -147,7 +182,7 @@ export function recordingHandbook(signal: AbortSignal, actions: {
       input.select()
     })
     const exportButton = makeButton('导出 JSON', () => void run(status, async remote => {
-      const data = await remote.request<StoredCampusRecording>(path + '?compact=1', 'GET', undefined, signal)
+      const data = await readRecording(remote, summary.id)
       if (remote === live && library.open) download(data)
     }))
     function cancel() {
@@ -177,7 +212,7 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     try {
       const result = await remote.request<{ recordings: RecordingSummary[] }>('/api/recordings', 'GET', undefined, signal)
       if (live !== remote || !library.open || request !== listRequest) return
-      const saved = result.recordings.filter(r => r.status === 'saved')
+      const saved = result.recordings.filter(r => r.status === 'saved' && !r.temporary)
       list.replaceChildren(...saved.map(recordingRow))
       if (!saved.length) {
         const empty = document.createElement('li')
@@ -190,30 +225,44 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     }
   }
 
-  function toggleRecording() {
-    const target = library.open ? status : element('kernel-message')
+  function exportRun(target: HTMLElement, id: string | undefined, name?: string) {
+    if (!id || id !== temporaryId()) return
     void run(target, async remote => {
-      const active = recording?.active
-      const path = '/api/recordings/' + (active ? 'stop' : 'start')
-      const body = !active && library.open && title.value.trim() ? { title: title.value.trim() } : {}
-      const result = await remote.request<RecordingSummary>(path, 'POST', body, signal)
+      target.hidden = false
+      target.textContent = '正在导出录像…'
+      // Archive first so the downloaded frames stay identical even if the clock advances.
+      const saved = await remote.request<RecordingSummary>('/api/recordings/export', 'POST', { id, title: name || undefined }, signal)
       if (live !== remote) return
-      const message = (active ? '已保存 · ' : '正在录制 · ') + result.title
-      if (library.open) {
-        status.textContent = message
-        title.value = ''
-        await refreshList()
-      } else feedback(message)
+      if (library.open) void refreshList()
+      if (target === status && id === temporaryId()) title.value = ''
+      try {
+        const stored = await readRecording(remote, saved.id)
+        if (remote !== live || signal.aborted) return
+        download(stored)
+      } catch {
+        throw new Error('已保留录像副本，下载未完成。请在「已保存的录像」中重新导出。')
+      }
+      const message = `已保存至${dayTime(saved.endDay, saved.endTick)}，已请求下载 ${saved.frameCount} 帧录像。`
+      if (target === resetStatus && reset.open && resetRecordingId !== temporaryId()) return
+      target.textContent = message
     })
   }
 
-  stripToggle.addEventListener('click', toggleRecording, options)
-  element('record-form').addEventListener('submit', e => { e.preventDefault(); toggleRecording() }, options)
+  stripExport.addEventListener('click', () => exportRun(element('kernel-message'), temporaryId()), options)
+  preview.addEventListener('click', () => {
+    const id = temporaryId()
+    if (id) playRecording(id)
+  }, options)
+  recordForm.addEventListener('submit', e => {
+    e.preventDefault()
+    exportRun(status, temporaryId(), title.value.trim())
+  }, options)
   element('open-recordings').addEventListener('click', () => {
     if (!live || replay) return
     status.textContent = ''
     list.replaceChildren()
     library.showModal()
+    renderControls()
     void refreshList()
   }, options)
   element('close-recordings').addEventListener('click', () => library.close(), options)
@@ -235,30 +284,28 @@ export function recordingHandbook(signal: AbortSignal, actions: {
   }, options)
 
   const resetForm = element<HTMLFormElement>('reset-form')
-  const autoRecord = element<HTMLInputElement>('reset-record')
   element('open-reset').addEventListener('click', () => {
     if (!live || replay) return
     resetForm.reset()
-    element('reset-title-row').hidden = true
-    resetStatus.textContent = ''
+    resetRecordingId = temporaryId()
+    resetStatus.textContent = resetRecordingId ? '' : '自动录像暂不可用，请先检查内核版本再重置。'
     renderControls()
     reset.showModal()
   }, options)
-  autoRecord.addEventListener('change', () => { element('reset-title-row').hidden = !autoRecord.checked }, options)
+  resetExport.addEventListener('click', () => exportRun(resetStatus, resetRecordingId), options)
   element('cancel-reset').addEventListener('click', () => reset.close(), options)
   resetForm.addEventListener('submit', event => {
     event.preventDefault()
+    if (!resetRecordingId || resetRecordingId !== temporaryId()) return
     void run(resetStatus, async remote => {
-      const result = await remote.request<{ day: number; tickInDay: number; savedRecordingId?: string }>('/api/world/reset', 'POST', {
+      const result = await remote.request<{ day: number; tickInDay: number }>('/api/world/reset', 'POST', {
         startTick: Number(element<HTMLSelectElement>('reset-time').value),
         resetPersonas: element<HTMLInputElement>('reset-personas').checked,
-        recordingAction: recording?.active && discard.checked ? 'discard' : 'save',
-        autoRecord: autoRecord.checked,
-        recordingTitle: autoRecord.checked ? element<HTMLInputElement>('reset-recording-title').value.trim() || undefined : undefined,
+        expectedRecordingId: resetRecordingId,
       }, signal)
       if (remote !== live) return
       reset.close()
-      feedback(`已重置至${dayTime(result.day, result.tickInDay)}，校园时钟已暂停。` + (result.savedRecordingId ? '上一轮录像已保存。' : ''))
+      feedback(`已重置至${dayTime(result.day, result.tickInDay)}，校园时钟已暂停，新一轮将自动记录。`)
     })
   }, options)
 
@@ -278,12 +325,15 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     replay = current
     recording = meta?.recording
     if (previousId !== recording?.id) {
-      discard.checked = false
+      title.value = ''
+      if (reset.open && live && resetRecordingId !== temporaryId()) {
+        resetStatus.textContent = '当前世界已变化，请关闭后重新打开重置窗口。'
+      }
       if (library.open && live) void refreshList()
     }
     element('open-recordings').hidden = !live
     element('open-reset').hidden = !live
-    stripToggle.hidden = !live
+    stripExport.hidden = !live
     element('replay-banner').hidden = !replay
     element('replay-dock').hidden = !replay
     document.body.classList.toggle('in-replay', !!replay)
@@ -307,6 +357,13 @@ export function recordingHandbook(signal: AbortSignal, actions: {
     dockPlay.setAttribute('aria-label', state.playing ? '暂停回放' : '播放回放')
     for (const btn of speeds) btn.setAttribute('aria-pressed', String(Number(btn.dataset.replaySpeed) === state.speed))
     if (changed) {
+      moments = replay.getActivityMoments()
+      activityJump.hidden = !moments.length
+      activityJump.replaceChildren(new Option('活动跳转', ''), ...moments.map(({ day, tick, activity: a }, i) => {
+        const phase = a.phase === 'cancelled' ? '取消' : a.phase === 'setup' ? '搭台' : a.remaining === 0 ? '售罄' :
+          { concert: '演出', drink: '供应', exhibition: '展出' }[a.kind]
+        return new Option(dayTime(day, tick) + ' · ' + a.title + ' · ' + phase, String(i))
+      }))
       bookmarks.hidden = !state.markers.length
       bookmarks.replaceChildren(...state.markers.map(m => {
         const button = makeButton(`${icons[m.kind]} ${m.title}`, () => {
@@ -318,8 +375,14 @@ export function recordingHandbook(signal: AbortSignal, actions: {
         return button
       }))
     }
-    for (const button of bookmarks.querySelectorAll('button')) {
-      button.setAttribute('aria-current', String(Number(button.dataset.frame) === state.frameIndex))
+    const activeFrame = String(state.frameIndex)
+    for (const button of bookmarks.querySelectorAll<HTMLButtonElement>('button[aria-current="true"]')) {
+      if (button.dataset.frame !== activeFrame) button.removeAttribute('aria-current')
+    }
+    const active = bookmarks.querySelectorAll<HTMLButtonElement>('[data-frame="' + activeFrame + '"]')
+    if (active.length && !active[0].hasAttribute('aria-current')) {
+      active.forEach(b => b.setAttribute('aria-current', 'true'))
+      bookmarks.scrollLeft = active[0].offsetLeft - bookmarks.clientWidth / 3
     }
   }
 }

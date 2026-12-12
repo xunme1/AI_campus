@@ -1,4 +1,5 @@
 import type { Atlas, MapDocument } from 'town-shared/mapDocument'
+import { CONCERT_STAGE, type CampusActivity } from 'town-shared/activities'
 import type { CampusWeather, ResidentEntry, VillagerLook } from 'town-shared/protocol'
 import { lookKey } from 'town-shared/portraits'
 import { el } from 'town-shared/svg'
@@ -68,6 +69,7 @@ export class TownMap {
   private stopped?: () => void
   private lastDraw = 0
   private scenery: [number, CampusWeather] = [570, 'clear']
+  private activities: readonly CampusActivity[] = []
   private preset: CameraPreset = 'center'
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
   private readonly heart: Point
@@ -135,6 +137,7 @@ export class TownMap {
       })
     }
     this.setScenery(...this.scenery)
+    hd.setActivities(this.activities)
     this.cameraPreset(this.preset)
     hd.setFocusInsets(this.insets.top, this.insets.bottom)
     this.syncAngles()
@@ -178,6 +181,16 @@ export class TownMap {
     this.peek.point(this.houseAt(this.camera.project(ground)) ?? null, moving)
   }
 
+  private poseVerb(member: ResidentEntry['member'], locale: string) {
+    if (member.verb !== '参加活动') return member.verb
+    // 道具动作会强制面向镜头。歌会观众按实际朝向看舞台。
+    if (member.faceToward) return undefined
+    const active = this.activities.find(a => a.locale === locale && a.phase === 'live')
+    if (active?.kind === 'drink' && active.remaining !== 0) return '喝饮品'
+    if (active?.kind === 'exhibition') return '观察'
+    return undefined
+  }
+
   private refresh(fresh = false, snap = false) {
     const hd = this.hd
     if (!hd) return
@@ -186,12 +199,12 @@ export class TownMap {
       this.rooms.apply(hd, this.camera.project)
       hd.setProps(this.props.map((p) => ({ ...p, visible: !this.rooms.covered([p.x, p.y]) })))
     }
-    hd.setVillagers(this.entries.map(({ member }) => ({
+    hd.setVillagers(this.entries.map(({ member, locale }) => ({
       id: member.id, look: lookKey(member.appearance.look), x: member.at[0], y: member.at[1],
       seatPropId: member.seatPropId ?? undefined, visible: !this.rooms.covered(member.at),
       useNearbyProp: member.seatPropId === undefined,
       faceToward: member.faceToward, snap,
-      cue: { indoors: this.spaceAt(member.at) !== OUTDOOR_SPACE, verb: member.verb },
+      cue: { indoors: this.spaceAt(member.at) !== OUTDOOR_SPACE, verb: this.poseVerb(member, locale) },
     })), fresh)
   }
 
@@ -285,6 +298,33 @@ export class TownMap {
   setScenery(minutes: number, weather: CampusWeather) {
     this.scenery = [minutes, weather]
     this.hd?.setScenery(minutes, weather === 'cloudy' ? 'overcast' : weather)
+  }
+
+  setActivities(activities: readonly CampusActivity[] = []) {
+    this.activities = activities
+    this.hd?.setActivities(activities)
+  }
+
+  focusActivity(activity: CampusActivity) {
+    if (!this.hd) {
+      void this.ready.then(() => { if (this.hd) this.focusActivity(activity) })
+      return
+    }
+    this.stopWatching(true)
+    if (activity.kind === 'concert') {
+      this.peek.pin(null)
+      this.hd.setAngles(41, 0, true)
+      const [x, y] = CONCERT_STAGE
+      // 竖屏优先保留舞台和听众，横屏可同时看到跑道入口。
+      const half = this.container.clientWidth < this.container.clientHeight ? 370 : 555
+      this.camera.frameArea({ x: x - half, y: y - 520, width: half * 2, height: 990 })
+      return
+    }
+    const house = this.hd.houses.find(h => h.id === activity.locale)
+    if (!house) return
+    this.hd.setAngles(45, 0, true)
+    this.peek.pin(house.id)
+    this.camera.frameArea({ x: house.x - 75, y: house.y - 230, width: house.w + 150, height: house.h + 420 })
   }
 
   setSelected(id: string | null) {

@@ -1,5 +1,7 @@
 import { TICKS_PER_DAY, type PlannerContext, type ScheduleStep } from '../src/shared/simContracts'
-import { validateSparseSchedule } from './validator'
+import { normalizeStepDuration, validateSparseSchedule } from './validator'
+import type { EnvironmentMemory } from './memoryStore'
+import { completedMeal, mealEvent, repeatsMeal, sameSitting, urgentMeal } from './meals'
 
 export interface ScheduleToolResult {
   ok: boolean
@@ -17,11 +19,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /** A student's private planning draft. Each call commits only after the entire future passes Dry-Run. */
 export class ScheduleTools {
   readonly schedule: ScheduleStep[]
+  private readonly original: Set<ScheduleStep>
   readonly removed: { step: ScheduleStep; reason: string }[] = []
 
-  constructor(readonly ctx: PlannerContext, schedule: readonly ScheduleStep[], readonly active?: ScheduleStep) {
+  constructor(readonly ctx: PlannerContext, schedule: readonly ScheduleStep[], readonly active?: ScheduleStep,
+      private readonly experiences?: readonly EnvironmentMemory[]) {
     this.schedule = [...schedule]
+    this.original = new Set(schedule)
   }
+
+  added(step: ScheduleStep) { return !this.original.has(step) }
 
   private result(ok: boolean, message: string): ScheduleToolResult {
     return { ok, message, covered: this.schedule.some(step =>
@@ -44,7 +51,7 @@ export class ScheduleTools {
         }
         tick = step.endTick
       }
-      next.push(...structuredClone(args.steps))
+      next.push(...structuredClone(args.steps).map(normalizeStepDuration))
     } else if (name === 'modify_schedule_step' || name === 'cancel_schedule_step') {
       if (!Number.isInteger(args.startTick)) return this.result(false, '请用整数 startTick 指定原步骤。')
       const index = next.findIndex(step => step.startTick === args.startTick)
@@ -61,7 +68,7 @@ export class ScheduleTools {
         if (!isObject(args.step) || typeof args.step.startTick !== 'number' || args.step.startTick < currTick) {
           return this.result(false, '请提供完整的新步骤，开始帧不能早于当前帧。')
         }
-        const replacement = structuredClone(args.step) as unknown as ScheduleStep
+        const replacement = normalizeStepDuration(structuredClone(args.step) as unknown as ScheduleStep)
         next[index] = replacement
         anchors.add(replacement)
       }
@@ -74,6 +81,18 @@ export class ScheduleTools {
     const check = validateSparseSchedule({ ...start, schedule: future, reachableAnchors: anchors,
       committedSteps: new Set(this.schedule) })
     if (!check.ok) return this.result(false, check.issues.map(i => `第 ${i.stepIndex + 1} 步：${i.message}`).join('\n'))
+    if (this.experiences) {
+      const { student, day } = this.ctx
+      const meals = future.filter(s => mealEvent(s.eventId))
+      const completed = this.experiences.filter(e => completedMeal(e, day, currTick))
+      for (const step of meals) {
+        if (this.schedule.includes(step) || step.eventId !== 'eat_at_canteen') continue
+        if (repeatsMeal(step.startTick, student.hunger, completed) || meals.some(other =>
+          other !== step && sameSitting(step.startTick, other.startTick, urgentMeal(student.hunger, currTick)))) {
+          return this.result(false, '刚用过餐或已有同一餐的安排，合餐也算用餐。请换个活动。')
+        }
+      }
+    }
     const last = future.at(-1)
     if (last && last.endTick < TICKS_PER_DAY && !this.schedule.includes(last) && endLocale(last) !== this.ctx.student.dorm &&
         last.endTick + this.ctx.topology.slots_10min[endLocale(last)][this.ctx.student.dorm] + 2 > TICKS_PER_DAY) {

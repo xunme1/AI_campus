@@ -2,6 +2,7 @@ import type { StudentMemory } from '../../server/memoryStore'
 import type { Relationship } from '../../server/relationships'
 import type { PublicWorldState } from '../../server/worldState'
 import type { CampusWeather } from './protocol'
+import type { CampusActivity } from './activities'
 import type { ActiveChatSummary, SLOT_MINUTES, SocialAppointmentSummary, StudentKernelSnapshot, TICKS_PER_DAY } from './simContracts'
 
 export type PersonalMemoryView = Omit<StudentMemory, 'archivedDays'> & { relationships: Record<string, Relationship> }
@@ -37,6 +38,7 @@ export interface RecordedChatCue {
 }
 
 export interface RecordedTickFrame {
+  activities?: CampusActivity[]
   index: number
   day: number
   tickInDay: number
@@ -54,6 +56,9 @@ export interface RecordedTickFrame {
 }
 
 export interface RecordingSummary {
+  /** Only the current world's rolling capture can be discarded by a reset. */
+  temporary?: boolean
+  kernelVersion?: string
   id: string
   title: string
   createdAt: string
@@ -98,13 +103,16 @@ export interface CompactPersonalMemoryDelta {
   dreamSummaries?: CompactArray<PersonalMemoryView['dreamSummaries'][number]>
 }
 
-export type CompactStudentDelta = Partial<Omit<StudentKernelSnapshot, 'schedule' | 'actionHistory'>> & {
-  schedule?: CompactArray<StudentKernelSnapshot['schedule'][number]>
-  actionHistory?: CompactArray<StudentKernelSnapshot['actionHistory'][number]>
+export const studentArrays = ['schedule', 'actionHistory', 'goals', 'knownFacts', 'decisionLog', 'perceptions', 'activityOptions'] as const
+type StudentArrayKey = typeof studentArrays[number]
+export type CompactStudentDelta = Partial<Omit<StudentKernelSnapshot, StudentArrayKey>> & {
+  [K in StudentArrayKey]?: CompactArray<NonNullable<StudentKernelSnapshot[K]>[number]>
+} & {
   $unset?: string[]
 }
 
 export interface CompactTickFrame {
+  activities?: CompactArray<CampusActivity>
   index: number
   day: number
   tickInDay: number

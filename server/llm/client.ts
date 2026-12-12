@@ -18,6 +18,20 @@ export interface CompletionRequest {
   messages: ChatMessage[]
   tools?: OpenAIFunctionTool[]
   signal?: AbortSignal
+  /** Local accounting only. Never sent to the provider. */
+  purpose?: 'plan' | 'social' | 'dream'
+  retry?: boolean
+}
+
+type Outcome = 'succeeded' | 'timeouts' | 'failed' | 'cancelled'
+interface CallStats extends Record<Outcome, number> {
+  studentId: string
+  purpose: NonNullable<CompletionRequest['purpose']> | 'other'
+  calls: number
+  totalMs: number
+  maxMs: number
+  httpRequests: number
+  retries: number
 }
 
 /** Custom transports and planner implementations may ignore cancellation. */
@@ -126,10 +140,16 @@ function keylessLocal(url: string) {
 export class OpenAiCompatibleClient {
   private readonly semaphore: Semaphore
   private readonly fetchImpl: typeof fetch
+  private readonly stats = new Map<string, CallStats>()
 
   constructor(readonly config: LlmConfigStore, { fetchImpl = fetch }: { fetchImpl?: typeof fetch } = {}) {
     this.fetchImpl = fetchImpl
     this.semaphore = new Semaphore(() => config.maxConcurrency)
+  }
+
+  /** Completed calls since startup, excluding queue time. Success means a parseable response. */
+  getStats() {
+    return Array.from(this.stats.values(), ({ totalMs, ...row }) => ({ ...row, avgMs: Math.round(totalMs / row.calls) }))
   }
 
   complete(studentId: string, request: CompletionRequest, callerSignal = request.signal): Promise<Completion> {
@@ -138,29 +158,52 @@ export class OpenAiCompatibleClient {
       const provider = this.config.resolve(studentId)
       if (!provider) throw new LlmError('unconfigured', '尚未启用该同学的模型服务。')
       if (!provider.apiKey && !keylessLocal(provider.baseUrl)) throw new LlmError('missing_key', '模型服务缺少 API 密钥。')
-      const timeout = AbortSignal.timeout(provider.timeoutMs ?? 20_000)
+      const purpose = request.purpose ?? 'other'
+      // Multi-step plans need more generation time. An explicit provider deadline always wins.
+      const timeout = AbortSignal.timeout(provider.timeoutMs ?? (purpose === 'plan' ? 40_000 : 20_000))
       const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
+      const start = performance.now()
+      let outcome: Outcome = 'failed'
+      let httpRequests = 0
       try {
-        return await withAbort(signal, () => this.request(provider, request, signal))
+        const reply = await withAbort(signal, () => this.request(provider, request, signal, () => { httpRequests++ }))
+        outcome = 'succeeded'
+        return reply
       } catch (error) {
+        if (callerSignal?.aborted) outcome = 'cancelled'
+        else if (timeout.aborted) outcome = 'timeouts'
         callerSignal?.throwIfAborted()
         if (timeout.aborted) throw new LlmError('timeout', '模型服务响应超时。')
         if (error instanceof LlmError) throw error
         throw new LlmError('network', '暂时无法连接模型服务。')
+      } finally {
+        const elapsed = Math.round(performance.now() - start)
+        const key = studentId + ':' + purpose
+        const row = this.stats.get(key) ?? { studentId, purpose, calls: 0, succeeded: 0, timeouts: 0,
+          failed: 0, cancelled: 0, totalMs: 0, maxMs: 0, httpRequests: 0, retries: 0 }
+        row.calls++
+        row[outcome]++
+        row.totalMs += elapsed
+        row.maxMs = Math.max(row.maxMs, elapsed)
+        row.httpRequests += httpRequests
+        if (request.retry) row.retries++
+        this.stats.set(key, row)
       }
     })
   }
 
-  private async request(provider: LlmProviderConfig, request: CompletionRequest, signal: AbortSignal) {
+  private async request(provider: LlmProviderConfig, request: CompletionRequest, signal: AbortSignal, onSend: () => void) {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`
-    const send = (messages: ChatMessage[], tools?: OpenAIFunctionTool[]) => this.fetchImpl(
-      provider.baseUrl.replace(/\/$/, '') + '/chat/completions',
-      { method: 'POST', headers, signal, redirect: 'error', body: JSON.stringify({
+    const send = (messages: ChatMessage[], tools?: OpenAIFunctionTool[]) => {
+      const body = JSON.stringify({
         model: provider.model, messages, temperature: provider.temperature, max_tokens: provider.maxTokens,
         ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
-      }) },
-    )
+      })
+      onSend()
+      return this.fetchImpl(provider.baseUrl.replace(/\/$/, '') + '/chat/completions',
+        { method: 'POST', headers, signal, redirect: 'error', body })
+    }
     let response = await send(request.messages, request.tools)
     signal.throwIfAborted()
     if (!response.ok && request.tools?.length && [400, 422, 501].includes(response.status)) {

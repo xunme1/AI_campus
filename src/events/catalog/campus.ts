@@ -1,5 +1,8 @@
 import { defineEvent } from '../registry'
 
+const venues = ['outdoor_sports_field', 'indoor_flower_cafe', 'indoor_library'] as const
+const checkNotice = '请先查看现场信息，核对已知的活动编号、地点和开放时段。'
+
 /** 校园场景专属事件示例（按当前所在地点动态暴露给 LLM） */
 export const campusEvents = [
   defineEvent<{ slots: number }>({
@@ -41,7 +44,7 @@ export const campusEvents = [
     timing: { kind: 'fixed', slots: 2 },
     interruptible: true,
     parameters: {
-      meal_note: { type: 'string', description: '今天想吃什么（如：热面、盖浇饭）' },
+      meal_note: { type: 'string', description: '仅填自己已知且想点的当餐具体菜名，未知则省略。用餐偏好和赶时间等写入日程 note。' },
     },
     effects: {
       hungerDeltaOnFinish: -75,
@@ -51,7 +54,7 @@ export const campusEvents = [
       verb: '吃饭',
       poseHint: 'eat',
       propAnchor: 'dining_table',
-      bubbleTemplate: (_ctx, args) => (args.meal_note ? `吃点${String(args.meal_note)}真舒服！` : '食堂的饭真香！'),
+      bubbleTemplate: (_ctx, args) => (args.meal_note ? `想吃${String(args.meal_note)}，看看窗口有没有。` : '看看今天窗口有什么。'),
       visualNotes: '小人走到食堂餐桌旁坐下，触发内置 eat 端碗吃饭动画并冒出食物热气（steam 特效）。',
     },
     status: 'ready',
@@ -106,7 +109,7 @@ export const campusEvents = [
       propAnchor: 'reading_table',
       bubbleTemplate: (_ctx, args) =>
         args.book_title
-          ? `正在读《${String(args.book_title)}》`
+          ? '先整理一下资料。'
           : args.topic
             ? `专注研究：${String(args.topic)}`
             : '安静看会儿书……',
@@ -166,6 +169,38 @@ export const campusEvents = [
       visualNotes: '小人在运动场塑胶跑道区域沿椭圆轨迹较快步速循环慢跑（可加速走路帧率），结束后走到场边长椅擦汗歇脚。',
     },
     status: 'draft',
+  }),
+
+  defineEvent({
+    id: 'inspect_activity',
+    name: '查看现场信息',
+    category: 'solo',
+    description: '留意附近的告示、海报或菜单，可能没有新消息。',
+    scope: { kind: 'locales', locales: [...venues, 'outdoor_plaza_01'], maxParticipants: 1 },
+    timing: { kind: 'fixed', slots: 1 },
+    interruptible: true,
+    validateArgs: (_ctx, args) => Object.keys(args).length === 0
+      ? { ok: true } : { ok: false, reason: '查看现场信息无需参数，请将 args 留空。' },
+    visual: { verb: '查看现场信息', poseHint: 'read', bubbleTemplate: '看看这边有什么新消息。',
+      visualNotes: '停在现场，抬头浏览周围的告示或菜单。' },
+    status: 'ready',
+  }),
+
+  defineEvent<{ activity_id: string; slots: number }>({
+    id: 'join_activity',
+    name: '参加现场活动',
+    category: 'solo',
+    description: '在已知的开放时段到现场参与活动，具体情况以到场时为准。',
+    scope: { kind: 'locales', locales: venues, maxParticipants: 1 },
+    timing: { kind: 'bounded', minSlots: 1, maxSlots: 4 },
+    parameters: { activity_id: { type: 'string', required: true, description: '从自己已了解的活动中选一个编号' } },
+    interruptible: true,
+    isAvailable: ctx => ctx.canJoinActivity ? { ok: true } : { ok: false, reason: checkNotice },
+    validateArgs: (ctx, args) => Object.keys(args).every(key => key === 'activity_id' || key === 'slots') &&
+      ctx.canJoinActivity?.(args.activity_id, args.slots) ? { ok: true } : { ok: false, reason: checkNotice },
+    visual: { verb: '参加活动', poseHint: 'stand', bubbleTemplate: '到了，去现场看看。',
+      visualNotes: '在现场停留一段时间，结束后按实际体验记录见闻。' },
+    status: 'ready',
   }),
 
   defineEvent({

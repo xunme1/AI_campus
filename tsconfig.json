@@ -15,5 +15,5 @@
       "town-shared/*": ["./src/shared/*"]
     }
   },
-  "include": ["src", "server", "vite.config.ts"]
+  "include": ["src", "server", "scripts/social-report.ts", "vite.config.ts"]
 }

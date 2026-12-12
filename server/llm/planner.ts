@@ -42,7 +42,9 @@ export class LlmPlanner implements SparsePlannerPort {
     for (let attempts = 1; attempts <= 3; attempts++) {
       let reply: Completion
       try {
-        reply = await this.client.complete(input.student.id, { messages, tools: SCHEDULE_TOOLS }, signal)
+        reply = await this.client.complete(input.student.id, {
+          messages, tools: SCHEDULE_TOOLS, purpose: 'plan', retry: attempts > 1,
+        }, signal)
         signal?.throwIfAborted()
       } catch (error) {
         signal?.throwIfAborted()

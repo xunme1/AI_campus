@@ -14,6 +14,10 @@ export interface EnvironmentMemory {
 }
 
 export interface DialogueMemory {
+  topic?: string
+  introductions?: { studentId: string; name?: string; major?: string }[]
+  sharedFactIds?: string[]
+  slots?: number
   id: string
   day: number
   tick: number
@@ -56,7 +60,8 @@ function emptyDay(day: number): DayRecord {
 
 export class MemoryStore {
   private readonly students = new Map<string, StudentMemory>()
-  constructor(private readonly stateDir: string | null = DEFAULT_STATE_DIR) {
+  constructor(private readonly stateDir: string | null = DEFAULT_STATE_DIR,
+      readonly roster: () => typeof defaultPersonas = () => defaultPersonas) {
     for (const { id } of defaultPersonas) {
       const saved = readState<StudentMemory>(stateDir, 'students/' + id + '.json')
       this.students.set(id, saved ?? { ...emptyDay(1), archivedDays: [], dreamSummaries: [] })
@@ -81,6 +86,21 @@ export class MemoryStore {
   }
 
   get(id: string): StudentMemory { return structuredClone(this.student(id)) }
+  /** Also covers earlier portions of today archived by a manual reflection. */
+  dialogues(id: string): readonly DialogueMemory[] {
+    const memory = this.student(id)
+    const rows = [...memory.archivedDays.flatMap(day => day.dialogueMemories), ...memory.dialogueMemories]
+    return [...new Map(rows.map(entry => [entry.id, entry])).values()]
+  }
+
+  experiences(id: string, since = 1): EnvironmentMemory[] {
+    const memory = this.student(id)
+    return [...memory.archivedDays.filter(day => day.day >= since).flatMap(day => day.environmentMemories),
+      ...memory.environmentMemories]
+  }
+
+  lastDream(id: string) { return this.student(id).dreamSummaries.at(-1) }
+
   active(id: string): Omit<StudentMemory, 'archivedDays'> {
     const { archivedDays: _archive, ...active } = this.student(id)
     return structuredClone(active)

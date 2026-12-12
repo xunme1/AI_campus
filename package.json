@@ -15,6 +15,7 @@
     "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
     "preview": "vite preview",
     "server": "tsx server/index.ts",
+    "report:social": "node --import tsx scripts/social-report.ts",
     "test:kernel": "node --import tsx --test server/tests/*.test.ts",
     "test": "pnpm test:kernel"
   },

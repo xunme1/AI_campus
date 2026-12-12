@@ -39,6 +39,10 @@ function applyPatch(current: StudentPersona, patch: unknown): StudentPersona {
       next.gender = value
     } else if (key === 'hobbies' && Array.isArray(value) && value.every(x => typeof x === 'string' && x.trim())) {
       next.hobbies = value.map(x => x.trim())
+    } else if (key === 'initiative' || key === 'receptivity' || key === 'observation') {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100)
+        throw new Error('倾向应为 0 到 100 的整数')
+      next[key] = value
     } else if (key === 'wakeTick' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 144) {
       next.wakeTick = value
     } else if (key === 'dorm' && typeof value === 'string' && defaultPersonas.some(p => p.dorm === value)) {

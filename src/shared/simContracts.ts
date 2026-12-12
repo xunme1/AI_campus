@@ -1,4 +1,5 @@
 import type { CampusTopology } from '../campusRoutes'
+import type { ActivityOption, ActivityWindow, Perception } from './activities'
 import type { CampusWeather, CampusWorldFrame, StudentFrame } from './protocol'
 import type { StudentPersona } from './students'
 export type { StudentPersona } from './students'
@@ -6,6 +7,8 @@ export type { StudentPersona } from './students'
 export const SLOT_MINUTES = 10
 export const TICKS_PER_DAY = 144
 export const BASE_MS_PER_TICK = 2000
+/** Bump when changing simulation behaviour, independent of the recording file format. */
+export const KERNEL_VERSION = '2026.12.12.2'
 
 /** Half-open interval [startTick, endTick) in one simulation day. */
 export interface ScheduleStep {
@@ -56,7 +59,58 @@ export interface SocialRelation {
   impression: string
 }
 
+export interface KnownFact {
+  id: string
+  kind: 'bulletin' | 'dish' | 'course' | 'book' | 'activity'
+  activity?: ActivityWindow
+  title: string
+  content: string
+  locale: string
+  sourceId: string
+  sourceDay: number
+  day: number
+  tick: number
+  status: 'direct' | 'heard' | 'verified'
+  fromId?: string
+  hops: number
+}
+
+export interface StudentGoal {
+  id: string
+  day: number
+  kind: 'primary' | 'opportunity'
+  title: string
+  reason: string
+  status: 'pending' | 'active' | 'completed' | 'expired'
+  locale: string
+  eventId: string
+  args?: Record<string, string>
+  factId?: string
+}
+
+export interface DecisionEntry {
+  day: number
+  tick: number
+  kind: 'plan' | 'encounter' | 'chat' | 'invitation' | 'information' | 'goal' | 'perception'
+  title: string
+  reason: string
+  source: 'rule' | 'model' | 'fallback' | 'manual'
+  trigger?: 'auto' | 'manual' | 'scheduled'
+  peerId?: string
+  score?: number
+  factors?: { label: string; value: number }[]
+  memories?: string[]
+  goals?: string[]
+  result?: string
+  fallback?: string
+}
+
 export interface StudentKernelSnapshot extends StudentFrame {
+  perceptions?: Perception[]
+  activityOptions?: ActivityOption[]
+  goals?: StudentGoal[]
+  knownFacts?: KnownFact[]
+  decisionLog?: DecisionEntry[]
   persona?: StudentPersona
   providerId?: string
   verb: string
@@ -97,7 +151,16 @@ export interface ActiveChatSummary {
   roundsCompleted: number
 }
 
+export type PauseTarget = { kind: 'campus'; day: number; tickInDay: number }
+  | { kind: 'clock'; deadlineMs: number }
+
+export type PauseRequest = { kind: 'campus'; day: number; tickInDay: number }
+  | { kind: 'duration'; ticks: number } | { kind: 'clock'; minutes: number } | { kind: 'clear' }
+
 export interface WorldMeta {
+  autoPause?: PauseTarget
+  pausedAtTarget?: boolean
+  kernelVersion?: string
   day: number
   tickInDay: number
   slotMinutes: typeof SLOT_MINUTES
@@ -109,10 +172,12 @@ export interface WorldMeta {
   thinkingAgentIds?: string[]
   appointments?: SocialAppointmentSummary[]
   activeChats?: ActiveChatSummary[]
-  recording?: { active: boolean; id?: string; title?: string; frameCount: number; markerCount: number }
+  recording?: { active: boolean; id?: string; title?: string; frameCount: number; markerCount: number;
+    temporary?: boolean; startDay?: number; startTick?: number }
 }
 
 export interface WorldResetOptions {
+  expectedRecordingId?: string
   startTick?: number
   resetPersonas?: boolean
   recordingAction?: 'save' | 'discard'
@@ -121,6 +186,8 @@ export interface WorldResetOptions {
 }
 
 export interface PlannerContext {
+  activityOptions?: readonly ActivityOption[]
+  goals?: StudentGoal[]
   day: number
   currTick: number
   currLocale: string

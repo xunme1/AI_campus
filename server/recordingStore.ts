@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync,
+import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,7 +8,8 @@ import type {
   RecordingMarker, RecordingSummary, StoredCampusRecording,
 } from '../src/shared/recordingContracts'
 import { compactFrame, compactRecording, inflateFrame, inflateRecording } from '../src/shared/recordingCodec'
-import { SLOT_MINUTES, TICKS_PER_DAY } from '../src/shared/simContracts'
+import { KERNEL_VERSION, SLOT_MINUTES, TICKS_PER_DAY } from '../src/shared/simContracts'
+import { redactText } from './safeText'
 import { readState } from './stateFiles'
 
 export const DEFAULT_RECORDINGS_DIR = fileURLToPath(new URL('../.local/recordings/', import.meta.url))
@@ -17,29 +18,12 @@ export class RecordingError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
-function invalid(): never { throw new RecordingError(400, '录像格式无效，请选择包含完整校园时间帧的第 1 版录像。') }
+function invalid(): never { throw new RecordingError(400, '录像格式无效，请选择包含完整校园时间帧的第 1 或第 2 版录像。') }
 
 const safeFileId = /^[a-zA-Z0-9_-]{1,96}$/
+const temporaryId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const schemaFields = new Set<string>()
 const credentialField = /api.?key|authorization|authentication|auth.?token|bearer|password|passwd|secret|token|credential|^auth$|headers?|cookie|^providers?$|llm.?config|^base.?url$|^__proto__$|^prototype$|^constructor$/i
-
-/** A provider may echo a configured credential in a title, a tool argument or dialogue. */
-function redactText(value: string, secrets: readonly string[]): string {
-  for (const secret of secrets) {
-    if (!secret || !value.includes(secret)) continue
-    // Local endpoints sometimes accept placeholder keys such as "a". Only a complete
-    // token identifies such a credential. Replacing letters would damage replay data.
-    if (secret.length < 8) {
-      const escaped = secret.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
-      value = value.replace(new RegExp('(?<![\\w-])' + escaped + '(?![\\w-])', 'gu'), '〔已隐藏〕')
-    } else value = value.replaceAll(secret, '〔已隐藏〕')
-  }
-  if (/"providers"\s*:\s*\[/.test(value) && /"baseUrl"|"apiKey"|"studentProviders"/.test(value)) return '〔已隐藏〕'
-  return value.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9+/_=.:-]+/gi, '〔已隐藏〕')
-    .replace(/\b(?:sk-(?:ant-)?|AIza)[A-Za-z0-9_-]{8,}/g, '〔已隐藏〕')
-    .replace(/(https?:\/\/)[^/\s@]+:[^/\s@]+@/gi, '$1')
-    .replace(/((?:api[_-]?key|access[_-]?token|password)["']?\s*[:=]\s*["']?)[^"'\s,&;}]+/gi, '$1〔已隐藏〕')
-}
 
 function label(value: string, limit: number, secrets: readonly string[]) {
   return redactText(value, secrets).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, limit)
@@ -112,12 +96,35 @@ const look = shape({
 })
 const identity = { id: nonempty, name: nonempty, gender: choice('男', '女'), major: str, dorm: nonempty, look }
 const persona = shape({ ...identity, wakeTick: tick, personality: str, hobbies: strings, habits: str,
+  initiative: opt(integer(0, 100)), receptivity: opt(integer(0, 100)), observation: opt(integer(0, 100)),
   speakingStyle: str, bio: str, customNotes: opt(str) })
 const scheduleFields = { startTick: tick, endTick: boundary, slots: integer(1), locale: nonempty,
   eventId: nonempty, args: obj, note: opt(str), approachForAppointmentId: opt(str) }
 const trip = shape({ fromLocale: nonempty, targetLocale: nonempty, totalSlots: integer(1), remainingSlots: integer(),
   elapsedRatio: num, approachForAppointmentId: opt(str) })
+const goal = shape({ id: nonempty, day, kind: choice('primary', 'opportunity'), title: str, reason: str,
+  status: choice('pending', 'active', 'completed', 'expired'), locale: nonempty, eventId: nonempty,
+  args: opt(dictionary(str)), factId: opt(str) })
+const activityTime = { day, untilDay: day, startTick: tick, endTick: boundary }
+const activity = shape({ ...activityTime, id: nonempty, title: str, locale: nonempty,
+  kind: choice('concert', 'drink', 'exhibition'), phase: choice('announced', 'setup', 'live', 'closed', 'cancelled'),
+  remaining: opt(integer()) })
+const option = shape({ ...activityTime, id: nonempty, title: str, locale: nonempty, interest: integer(0, 100),
+  action: choice('inspect_activity', 'join_activity') })
+const perception = shape({ key: nonempty, day, tick: boundary, locale: nonempty, sense: choice('sight', 'sound', 'notice', 'experience'),
+  text: str, interest: integer(0, 100), processed: bool })
+const fact = shape({ id: nonempty, kind: choice('bulletin', 'dish', 'course', 'book', 'activity'), title: str,
+  activity: opt(shape(activityTime)),
+  content: str, locale: nonempty, sourceId: nonempty, sourceDay: day, day, tick: boundary,
+  status: choice('direct', 'heard', 'verified'), fromId: opt(str), hops: integer(0, 2) })
+const decision = shape({ day, tick: boundary, kind: choice('plan', 'encounter', 'chat', 'invitation', 'information', 'goal', 'perception'),
+  title: str, reason: str, source: choice('rule', 'model', 'fallback', 'manual'),
+  trigger: opt(choice('auto', 'manual', 'scheduled')), peerId: opt(str), score: opt(integer(0, 100)),
+  factors: opt(list(shape({ label: str, value: num }))), memories: opt(strings), goals: opt(strings),
+  result: opt(str), fallback: opt(str) })
 const student = shape({
+  perceptions: opt(list(perception)), activityOptions: opt(list(option)),
+  goals: opt(list(goal)), knownFacts: opt(list(fact)), decisionLog: opt(list(decision)),
   ...identity, persona: opt(persona), providerId: opt(str), locale: nonempty, position: point,
   seatPropId: opt(str), faceToward: opt(point), appointmentId: opt(str), chatPartnerId: opt(str),
   status: str, verb: str, destination: opt(str), route: strings, thought: opt(shape({ sequence: integer(), text: str })),
@@ -132,13 +139,16 @@ const memory = shape({
   day, dayId: nonempty, todaySchedule: list(shape({ ...scheduleFields,
     status: choice('completed', 'active', 'planned', 'cancelled'), reason: opt(str) })),
   environmentMemories: list(shape({ id: nonempty, day, tick: boundary, locale: str, eventId: str, summary: str, details: obj })),
-  dialogueMemories: list(shape({ id: nonempty, day, tick: boundary, locale: str, peerIds: strings, summary: str, lines: strings })),
+  dialogueMemories: list(shape({ id: nonempty, day, tick: boundary, locale: str, peerIds: strings, summary: str, lines: strings,
+    topic: opt(str), slots: opt(integer(1)), sharedFactIds: opt(strings),
+    introductions: opt(list(shape({ studentId: nonempty, name: opt(str), major: opt(str) }))) })),
   dreamSummaries: list(shape({ nightOfDay: day, summary: str, fuzzyHighlights: strings, unresolvedWishes: strings, createdAt: str })),
   relationships: relationRow,
 })
 const boardId = choice('plaza_bulletin_board', 'lecture_bulletin')
 const posts = list(shape({ id: nonempty, boardId, title: str, content: str, authorName: str, day, tick: boundary }))
 const frameSchema: Read<RecordedTickFrame> = shape({
+  activities: opt(list(activity)),
   index: integer(), day, tickInDay: tick, slotFraction: opt(fraction), weather: choice('clear', 'cloudy', 'rain', 'snow'), students: list(student),
   walks: list(shape({ studentId: nonempty, from: nonempty, target: nonempty, minutes: num, totalSlots: integer(1),
     startRatio: num, startTime: num, endTick: boundary })),
@@ -175,12 +185,15 @@ function validateRoster(frame: RecordedTickFrame, roster: Set<string>) {
   for (const s of frame.students) {
     if (!roster.has(s.id) || !safeFileId.test(s.id) || !Object.hasOwn(frame.memories, s.id) ||
         !Object.hasOwn(frame.relationships, s.id) || s.persona && s.persona.id !== s.id) invalid()
+    if (s.knownFacts?.some(f => f.fromId && !ids.has(f.fromId)) ||
+        s.decisionLog?.some(d => d.peerId && !ids.has(d.peerId))) invalid()
   }
   const peers = (row: RecordedTickFrame['relationships'][string]) => {
     for (const [id, r] of Object.entries(row)) if (!ids.has(id) || id !== r.targetId) invalid()
   }
   for (const [id, m] of Object.entries(frame.memories)) {
-    if (!ids.has(id) || m.dialogueMemories.some(d => d.peerIds.some(peer => !ids.has(peer)))) invalid()
+    if (!ids.has(id) || m.dialogueMemories.some(d => d.peerIds.some(peer => !ids.has(peer)) ||
+      d.introductions?.some(intro => !ids.has(intro.studentId)))) invalid()
     peers(m.relationships)
   }
   for (const [id, row] of Object.entries(frame.relationships)) {
@@ -266,33 +279,34 @@ function statistics(markers: RecordingMarker[], counted = new Set<string>()) {
   return { keys, counts: { markerCount: markers.length, chatCount, appointmentCount, dreamCount } }
 }
 
-type RecordingHeader = Omit<CompactCampusRecording, 'frames'>
+// archiveOf is internal bookkeeping for idempotent downloads, never imported.
+type RecordingHeader = Omit<CompactCampusRecording, 'frames'> & { archiveOf?: string }
 
 /** Keep frames first in the JSON object. On a tick we can clone the last committed file,
  * retain its frame prefix, then append only the new compact frame and the updated small footer.
  * COPYFILE_FICLONE uses copy-on-write when available, with a regular OS copy as fallback.
  */
-function writeArchive(dir: string, header: RecordingHeader, frames: CompactTickFrame[], prefixBytes?: number) {
+function writeArchive(dir: string, header: RecordingHeader, frames: CompactTickFrame[], prefix?: { id: string; bytes: number }) {
   mkdirSync(dir, { recursive: true })
   const file = join(dir, header.id + '.json')
   const temp = file + '.' + randomUUID() + '.tmp'
   const { markers, ...metadata } = header
-  let offset = prefixBytes ?? 0
+  let offset = prefix?.bytes ?? 0
   try {
-    if (prefixBytes !== undefined) {
-      copyFileSync(file, temp, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL)
-      truncateSync(temp, prefixBytes)
+    if (prefix) {
+      copyFileSync(join(dir, prefix.id + '.json'), temp, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL)
+      truncateSync(temp, prefix.bytes)
     }
-    const fd = openSync(temp, prefixBytes === undefined ? 'wx' : 'a', 0o600)
+    const fd = openSync(temp, prefix ? 'a' : 'wx', 0o600)
     let frameEnd: number
     try {
       const write = (data: string) => {
         writeFileSync(fd, data)
         offset += Buffer.byteLength(data)
       }
-      if (prefixBytes === undefined) write('{"frames":[')
+      if (!prefix) write('{"frames":[')
       for (const [i, frame] of frames.entries()) {
-        write((i || prefixBytes !== undefined ? ',' : '') + JSON.stringify(frame))
+        write((i || prefix ? ',' : '') + JSON.stringify(frame))
       }
       frameEnd = offset
       write('],"markers":' + JSON.stringify(markers) + ',' + JSON.stringify(metadata).slice(1) + '\n')
@@ -324,6 +338,7 @@ function toCompactFrames(frames: readonly RecordedTickFrame[]): CompactTickFrame
 
 export class RecordingStore {
   private readonly catalog = new Map<string, RecordingSummary>()
+  private readonly archiveOf = new Map<string, string>()
   private readonly inMemory = new Map<string, CompactCampusRecording>()
   private current?: RecordingHeader
   private lastFrame?: RecordedTickFrame
@@ -332,14 +347,15 @@ export class RecordingStore {
   private readonly counted = new Set<string>()
 
   constructor(private readonly dir: string | null, private readonly mapHash: string,
-      private readonly secretValues: () => string[] = () => []) {
+      private readonly secretValues: () => string[] = () => [], resumeTemporaryId?: string) {
     if (dir === null || !existsSync(dir)) return
     for (const file of readdirSync(dir, { withFileTypes: true })) {
       if (!file.isFile() || !file.name.endsWith('.json')) continue
       const id = file.name.slice(0, -5)
       if (!safeFileId.test(id)) continue
+      const raw = readFileSync(join(dir, file.name))
       let saved: StoredCampusRecording
-      try { saved = JSON.parse(readFileSync(join(dir, file.name), 'utf8')) }
+      try { saved = JSON.parse(raw.toString()) }
       catch (error) {
         if (error instanceof SyntaxError) continue
         throw error
@@ -347,7 +363,12 @@ export class RecordingStore {
       if (!saved || saved.id !== id || (saved.schemaVersion !== 1 && saved.schemaVersion !== 2) ||
           !Array.isArray(saved.frames) || !saved.frames.length ||
           !['saved', 'recording'].includes(saved.status) || typeof saved.updatedAt !== 'string' || !Array.isArray(saved.markers)) continue
-      if (saved.schemaVersion === 1) {
+      // Only the matching clock checkpoint owns a live draft. A different
+      // campus sharing this directory must neither adopt nor save that draft.
+      if (saved.temporary === true) {
+        if (id === resumeTemporaryId && temporaryId.test(id) && saved.schemaVersion === 2 &&
+            saved.status === 'recording' && saved.mapHash === mapHash) this.resume(saved, raw)
+      } else if (saved.schemaVersion === 1) {
         // Automatically migrate legacy v1 files to lossless compact v2 on load.
         const compacted = compactRecording(saved)
         const { frames, ...header } = compacted
@@ -362,23 +383,47 @@ export class RecordingStore {
     }
   }
 
+  /** Rebuild the delta base one frame at a time. Keep the compact prefix exactly
+   * as written, including UTF-8 byte offsets for non-ASCII campus content. */
+  private resume(saved: CompactCampusRecording, raw: Buffer) {
+    const end = raw.lastIndexOf('],"markers":')
+    const { frames, ...header } = saved
+    if (end < 0 || header.frameCount !== frames.length || header.slotMinutes !== SLOT_MINUTES ||
+        header.ticksPerDay !== TICKS_PER_DAY) invalid()
+    let latest: RecordedTickFrame | undefined
+    for (const [index, delta] of frames.entries()) {
+      if (delta.index !== index) invalid()
+      latest = inflateFrame(delta, latest)
+      if (!index) for (const key of frameEvents(latest).keys()) this.seenEvents.add(key)
+    }
+    if (!latest || latest.day !== header.endDay || latest.tickInDay !== header.endTick) invalid()
+    for (const marker of header.markers) this.seenEvents.add(marker.id)
+    for (const key of statistics(header.markers).keys) this.counted.add(key)
+    this.current = header
+    this.lastFrame = latest
+    this.frameEnd = end
+    this.index(header)
+  }
+
   get active(): RecordingSummary | undefined { return this.current && structuredClone(this.catalog.get(this.current.id)) }
 
   list() { return [...this.catalog.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(r => structuredClone(r)) }
 
   private index(header: RecordingHeader) {
-    const { markers, schemaVersion, slotMinutes, ticksPerDay, ...summary } = header
+    const { markers, schemaVersion, slotMinutes, ticksPerDay, archiveOf, ...summary } = header
+    if (archiveOf && header.status === 'saved') this.archiveOf.set(header.id, archiveOf)
     if (this.dir !== null) summary.fileSizeBytes = statSync(join(this.dir, header.id + '.json')).size
     this.catalog.set(header.id, summary)
     return structuredClone(summary)
   }
 
-  private persist(header: RecordingHeader, frames: CompactTickFrame[], keepFrames = false) {
+  private persist(header: RecordingHeader, frames: CompactTickFrame[], prefixId?: string) {
     if (this.dir !== null) {
-      const end = writeArchive(this.dir, header, frames, keepFrames ? this.frameEnd : undefined)
+      const end = writeArchive(this.dir, header, frames, prefixId ? { id: prefixId, bytes: this.frameEnd } : undefined)
       if (header.status === 'recording') this.frameEnd = end
     } else {
-      const allFrames = keepFrames ? this.inMemory.get(header.id)!.frames : []
+      const prefix = prefixId ? this.inMemory.get(prefixId)!.frames : []
+      const allFrames = prefixId === header.id ? prefix : [...prefix]
       for (const frame of frames) allFrames.push(frame)
       this.inMemory.set(header.id, { ...header, frames: allFrames })
     }
@@ -396,6 +441,7 @@ export class RecordingStore {
       ? structuredClone(this.inMemory.get(id))
       : readState<StoredCampusRecording>(this.dir, id + '.json')
     if (!rec) throw new RecordingError(404, '找不到这段录像。')
+    delete (rec as RecordingHeader).archiveOf
     return rec
   }
 
@@ -414,11 +460,12 @@ export class RecordingStore {
     return title === undefined ? undefined : label(str(title), 100, this.secretValues())
   }
 
-  start(title: string | undefined, modelsUsed: Record<string, string>, frame: RecordedTickFrame, recordingId?: string) {
+  start(title: string | undefined, modelsUsed: Record<string, string>, frame: RecordedTickFrame, recordingId?: string,
+      temporary = false) {
     if (this.current) throw new RecordingError(409, '已有录像正在录制。')
     const secrets = this.secretValues()
     const id = recordingId ?? randomUUID()
-    if (!safeFileId.test(id) || id !== redactText(id, secrets)) invalid()
+    if (!safeFileId.test(id) || id !== redactText(id, secrets) || (temporary && !temporaryId.test(id))) invalid()
     if (this.hasFile(id)) throw new RecordingError(409, '录像编号已被使用。')
     const first = safeFrame({ ...frame, index: 0 }, secrets)
     const now = new Date().toISOString()
@@ -427,9 +474,10 @@ export class RecordingStore {
     const { keys, counts } = statistics(markers)
     const name = this.sanitizeTitle(title)
     const result = this.persist({ id, title: name || '校园录像 · 第 ' + first.day + ' 天', status: 'recording',
+      ...(temporary && { temporary: true as const }),
       mapHash: this.mapHash, createdAt: now, updatedAt: now, startDay: first.day, startTick: first.tickInDay,
       endDay: first.day, endTick: first.tickInDay, frameCount: 1, ...counts,
-      modelsUsed: safeModels(modelsUsed, first.students, secrets), schemaVersion: 2,
+      modelsUsed: safeModels(modelsUsed, first.students, secrets), schemaVersion: 2, kernelVersion: KERNEL_VERSION,
       slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY, markers }, [compactFrame(first)])
     this.lastFrame = first
     this.seenEvents.clear()
@@ -452,30 +500,54 @@ export class RecordingStore {
       markerCount: rec.markerCount + counts.markerCount, chatCount: rec.chatCount + counts.chatCount,
       appointmentCount: rec.appointmentCount + counts.appointmentCount, dreamCount: rec.dreamCount + counts.dreamCount,
       modelsUsed: modelsUsed ? safeModels(modelsUsed, next.students, secrets) : rec.modelsUsed,
-      updatedAt: new Date().toISOString(), frameCount: next.index + 1, endDay: next.day, endTick: next.tickInDay }, [delta], true)
+      updatedAt: new Date().toISOString(), frameCount: next.index + 1, endDay: next.day, endTick: next.tickInDay }, [delta], rec.id)
     this.lastFrame = next
     for (const key of keys) this.counted.add(key)
     for (const id of events.keys()) this.seenEvents.add(id)
     return result
   }
 
+  /** Snapshot the committed prefix without stopping or splitting the current run. */
+  archiveCurrent(expectedId: string, title?: string): RecordingSummary {
+    const rec = this.current
+    if (!rec?.temporary || rec.id !== expectedId) throw new RecordingError(409, '本次运行已变更，请刷新录像列表。')
+    const name = this.sanitizeTitle(title)
+    for (const [id, source] of this.archiveOf) {
+      const existing = this.catalog.get(id)
+      if (source === rec.id && existing?.frameCount === rec.frameCount && (!name || name === existing.title)) {
+        return structuredClone(existing)
+      }
+    }
+    const { temporary, ...header } = rec
+    const id = randomUUID()
+    if (this.hasFile(id)) throw new RecordingError(409, '录像编号已被使用。')
+    return this.persist({ ...header, id, archiveOf: rec.id, status: 'saved', updatedAt: new Date().toISOString(),
+      title: name || rec.title }, [], rec.id)
+  }
+
   stop() {
     if (!this.current) throw new RecordingError(409, '当前没有正在录制的录像。')
-    return this.persist({ ...this.current, status: 'saved', updatedAt: new Date().toISOString() }, [], true)
+    const { temporary, ...header } = this.current
+    return this.persist({ ...header, status: 'saved', updatedAt: new Date().toISOString() }, [], header.id)
   }
 
   rename(id: string, title: string) {
     const name = label(str(title), 100, this.secretValues())
     if (!name) throw new RecordingError(400, '请填写录像标题。')
     const metadata = { title: name, updatedAt: new Date().toISOString() }
-    if (this.current?.id === id) return this.persist({ ...this.current, ...metadata }, [], true)
+    if (this.current?.id === id) return this.persist({ ...this.current, ...metadata }, [], id)
     const { frames, ...header } = this.getCompact(id)
-    return this.persist({ ...header, ...metadata }, frames)
+    return this.persist({ ...header, ...metadata, archiveOf: this.archiveOf.get(id) }, frames)
   }
 
   private remove(id: string) {
     if (this.dir !== null) rmSync(join(this.dir, id + '.json'), { force: true })
+    this.unindex(id)
+  }
+
+  private unindex(id: string) {
     this.catalog.delete(id)
+    this.archiveOf.delete(id)
     this.inMemory.delete(id)
     if (this.current?.id === id) {
       this.current = undefined
@@ -485,13 +557,27 @@ export class RecordingStore {
 
   discard() { if (this.current) this.remove(this.current.id) }
 
+  /** Reset intents may be replayed before a draft has been adopted by a clock.
+   * Never remove an imported, previously exported or otherwise unrelated file. */
+  discardTemporary(id: string) {
+    if (!temporaryId.test(id) || (this.current && this.current.id !== id)) return
+    const rec = this.dir === null ? this.inMemory.get(id)
+      : lstatSync(join(this.dir, id + '.json'), { throwIfNoEntry: false })?.isFile()
+        ? readState<StoredCampusRecording>(this.dir, id + '.json') : undefined
+    if (rec?.id === id && rec.mapHash === this.mapHash && rec.schemaVersion === 2 &&
+        rec.temporary === true && rec.status === 'recording') this.remove(id)
+    // An externally moved draft must not leave the next world stuck at reset.
+    else if (this.current?.id === id && this.current.temporary) this.unindex(id)
+  }
+
   private hasFile(id: string) {
     return this.catalog.has(id) || (this.dir !== null && existsSync(join(this.dir, id + '.json')))
   }
 
   delete(id: string) {
     if (!this.catalog.has(id)) throw new RecordingError(404, '找不到这段录像。')
-    if (id === this.current?.id) throw new RecordingError(409, '请先停止录制再删除录像。')
+    if (id === this.current?.id) throw new RecordingError(409, this.current.temporary
+      ? '本轮暂存录像将在重置世界时清除。' : '请先停止录制再删除录像。')
     this.remove(id)
   }
 
@@ -536,6 +622,7 @@ export class RecordingStore {
     const mapHash = label(nonempty(input.mapHash), 160, secrets)
     const now = new Date().toISOString()
     const info = this.persist({ id, mapHash, title: label(str(input.title), 100, secrets) || '导入的校园录像',
+      ...(input.kernelVersion !== undefined && { kernelVersion: label(nonempty(input.kernelVersion), 50, secrets) }),
       schemaVersion: 2, slotMinutes: SLOT_MINUTES, ticksPerDay: TICKS_PER_DAY, status: 'saved',
       createdAt: date(input.createdAt, now), updatedAt: now, markers, frameCount: frames.length,
       startDay: first.day, startTick: first.tickInDay, endDay: last.day, endTick: last.tickInDay,

@@ -1,4 +1,5 @@
 import type { PublicLlmConfig } from '../../server/llm/config'
+import type { OpenAiCompatibleClient } from '../../server/llm/client'
 import type { StudentFrame } from '../shared/protocol'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
 import { element, errorText, labelled, providerOptions } from './controls'
@@ -21,6 +22,37 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
   let providers: ProviderDraft[] = []
   let persistedIds = new Set<string>()
   let session = 0
+  const stats = element<HTMLDetailsElement>('model-stats')
+  const rows = element('model-stats-rows')
+  const refresh = element<HTMLButtonElement>('refresh-model-stats')
+  const purpose = { plan: '日程', social: '社交', dream: '梦境', other: '其他' }
+  async function loadStats() {
+    if (!remote?.connected || !dialog.open || !stats.open) return
+    const current = session
+    refresh.disabled = true
+    rows.textContent = '正在读取统计…'
+    try {
+      const data = await remote.request<ReturnType<OpenAiCompatibleClient['getStats']>>('/api/llm/stats')
+      if (current !== session) return
+      rows.replaceChildren(...data.map(row => {
+        const item = document.createElement('p')
+        const heading = document.createElement('strong')
+        const name = students.find(s => s.id === row.studentId)?.name ?? row.studentId
+        heading.textContent = `${name} · ${purpose[row.purpose]}　成功 ${row.succeeded} / ${row.calls} 次`
+        const seconds = (ms: number) => (ms / 1000).toFixed(1) + ' 秒'
+        item.append(heading, `平均 ${seconds(row.avgMs)} · 最长 ${seconds(row.maxMs)} · 请求 ${row.httpRequests} 次`,
+          document.createElement('br'), `超时 ${row.timeouts} · 失败 ${row.failed} · 取消 ${row.cancelled} · 重试 ${row.retries}`)
+        return item
+      }))
+      if (!data.length) rows.textContent = '本次启动后还没有已结束的模型调用。'
+    } catch (error) {
+      if (current === session) rows.textContent = errorText(error)
+    } finally {
+      if (current === session) refresh.disabled = false
+    }
+  }
+  stats.addEventListener('toggle', loadStats, options)
+  refresh.addEventListener('click', loadStats, options)
 
   function unbindProvider(id: string) {
     if (!config) return
@@ -145,6 +177,8 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
   element('close-model-dialog').addEventListener('click', () => dialog.close(), options)
   dialog.addEventListener('close', () => {
     session++
+    stats.open = false
+    rows.replaceChildren()
     providers = []
     persistedIds = new Set()
     config = undefined

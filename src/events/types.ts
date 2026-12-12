@@ -105,6 +105,8 @@ export interface EventCheckContext {
   localeName?: (locale: string) => string
   /** 查询两地之间的固定移动帧数 */
   travelSlots?: (fromLocale: string, toLocale: string) => number | undefined
+  /** 当前学生在此地点和时间已知的活动，由日程校验器提供。 */
+  canJoinActivity?: (activityId: string, slots: number) => boolean
 }
 
 /** 运行时执行钩子上下文（后端模拟引擎调用） */

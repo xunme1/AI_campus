@@ -4,6 +4,10 @@ import type {
   CompactTickFrame, PersonalMemoryView, RecordedTickFrame, SparseArrayDelta,
 } from './recordingContracts'
 import type { StudentKernelSnapshot } from './simContracts'
+import { studentArrays } from './recordingContracts'
+
+const isStudentArray = (key: string): key is typeof studentArrays[number] =>
+  studentArrays.some(field => field === key)
 
 function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
@@ -49,7 +53,8 @@ function decodeArray<T>(prev: readonly T[] | undefined, encoded: T[] | SparseArr
   if (Array.isArray(encoded)) return [...encoded]
   if (!isArrayDelta<T>(encoded)) throw new Error('录像数组增量格式无效。')
   const len = encoded.$len
-  if (!Number.isSafeInteger(len) || len < 0) throw new Error('录像数组长度无效。')
+  if (!Number.isSafeInteger(len) || len < 0 || len > (prev?.length ?? 0) + encoded.$set.length)
+    throw new Error('录像数组长度无效。')
   const base = prev ? prev.slice(0, len) : []
   while (base.length < len) base.push(undefined as unknown as T)
   for (const entry of encoded.$set) {
@@ -77,6 +82,10 @@ export function compactFrame(frame: RecordedTickFrame, prev?: RecordedTickFrame)
 
   const appointments = encodeArray(prev?.appointments, frame.appointments)
   if (appointments !== undefined) out.appointments = appointments
+  if (frame.activities) {
+    const activities = encodeArray(prev?.activities, frame.activities)
+    if (activities !== undefined) out.activities = activities
+  }
 
   if (!prev || !deepEqual(prev.bulletinBoards, frame.bulletinBoards)) {
     out.bulletinBoards = frame.bulletinBoards
@@ -121,12 +130,9 @@ export function compactFrame(frame: RecordedTickFrame, prev?: RecordedTickFrame)
     const pObj = prevStudent as unknown as Record<string, unknown> | undefined
     for (const [key, value] of Object.entries(sObj)) {
       if (value === undefined) continue
-      if (key === 'schedule') {
-        const enc = encodeArray(prevStudent?.schedule, student.schedule)
-        if (enc !== undefined) delta.schedule = enc
-      } else if (key === 'actionHistory') {
-        const enc = encodeArray(prevStudent?.actionHistory, student.actionHistory)
-        if (enc !== undefined) delta.actionHistory = enc
+      if (isStudentArray(key)) {
+        const enc = encodeArray<unknown>(prevStudent?.[key], value as unknown[])
+        if (enc !== undefined) Object.assign(delta, { [key]: enc })
       } else if (!pObj || !deepEqual(pObj[key], value)) {
         ;(delta as Record<string, unknown>)[key] = value
       }
@@ -191,11 +197,12 @@ export function inflateFrame(compact: CompactTickFrame, prev?: RecordedTickFrame
       for (const key of delta.$unset) delete merged[key]
     }
     for (const [key, value] of Object.entries(delta)) {
-      if (key === '$unset' || key === 'schedule' || key === 'actionHistory' || value === undefined) continue
-      merged[key] = value
+      if (key === '$unset' || value === undefined) continue
+      merged[key] = isStudentArray(key) ? decodeArray<unknown>(base?.[key], delta[key]) : value
     }
-    merged.schedule = decodeArray(base?.schedule, delta.schedule)
-    merged.actionHistory = decodeArray(base?.actionHistory, delta.actionHistory)
+    // Older recordings have no goals, known facts or log. Keep those fields absent.
+    merged.schedule ??= []
+    merged.actionHistory ??= []
     return merged as unknown as StudentKernelSnapshot
   })
 
@@ -205,6 +212,7 @@ export function inflateFrame(compact: CompactTickFrame, prev?: RecordedTickFrame
     tickInDay: compact.tickInDay,
     ...(compact.slotFraction !== undefined ? { slotFraction: compact.slotFraction } : {}),
     weather: compact.weather,
+    ...((compact.activities || prev?.activities) && { activities: decodeArray(prev?.activities, compact.activities) }),
     students,
     walks: compact.walks,
     appointments,

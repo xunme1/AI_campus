@@ -1,15 +1,17 @@
 import type { PublicLlmConfig } from '../../server/llm/config'
 import type { PersonalMemoryView, RecordedChatCue } from '../shared/recordingContracts'
 import { ReplayCampusBridge } from '../replayCampusBridge'
-import type { StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
+import type { KnownFact, StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
 import type { StudentPersona } from '../shared/students'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
-import { element, errorText, feedback, providerOptions } from './controls'
+import { element, errorText, feedback, providerOptions, tickTime } from './controls'
+import { decisionPanel } from './decisions'
+import { activityTime } from './activities'
 import { modelSettings } from './models'
 
-type Tab = 'schedule' | 'memory' | 'persona'
-const tabs: readonly Tab[] = ['schedule', 'memory', 'persona']
-const personaFields = ['personality', 'hobbies', 'habits', 'speakingStyle', 'bio', 'customNotes'] as const
+const tabs = ['schedule', 'memory', 'persona', 'decisions'] as const
+type Tab = typeof tabs[number]
+const personaFields = ['personality', 'hobbies', 'habits', 'speakingStyle', 'bio', 'customNotes', 'initiative', 'receptivity', 'observation'] as const
 
 function records(lines: { label: string; text: string; transcript?: { id: string; lines: string[] } }[],
     empty: string, openTranscripts?: Set<string | undefined>) {
@@ -49,27 +51,101 @@ function records(lines: { label: string; text: string; transcript?: { id: string
   return ul
 }
 
-function renderMemories(memory: PersonalMemoryView, locales: Map<string, string>, peers: readonly StudentKernelSnapshot[],
+function knownFacts(facts: KnownFact[], day: number, locales: Map<string, string>, names: Map<string, string>, open: boolean) {
+  const status = { direct: '亲历', heard: '听说', verified: '已核实' }
+  const kind = { bulletin: '公告', dish: '菜品', book: '图书', course: '课程', activity: '活动' }
+  const section = document.createElement('details')
+  section.id = 'known-facts'
+  section.open = open
+  const label = document.createElement('summary')
+  const heard = facts.filter(f => f.status === 'heard').length
+  label.textContent = `已知信息 · ${facts.length} 条` + (heard ? `（${heard} 条待核实）` : '')
+  const list = [...facts].sort((a, b) => b.day - a.day || b.tick - a.tick)
+  section.append(label, records(list.map(f => {
+    const place = locales.get(f.locale) ?? f.locale
+    const source = f.fromId ? `${names.get(f.fromId) ?? '同学'}转告` : ''
+    const origin = [`第 ${f.sourceDay} 天`, place, source, f.hops ? `转述 ${f.hops} 次` : ''].filter(Boolean)
+    const title = f.content.includes(f.title) ? f.content : [f.title, f.content].filter(Boolean).join(' · ')
+    const type = f.kind === 'dish' && f.sourceDay < day ? '往日菜品' : kind[f.kind]
+    const timing = f.activity && !/\d{1,2}:\d{2}/.test(title) ? activityTime(f.activity) : ''
+    const attribution = f.kind === 'activity' ? [place, source, f.hops ? `转述 ${f.hops} 次` : ''].filter(Boolean).join(' · ')
+      : '来源 · ' + origin.join(' · ')
+    return { label: `${status[f.status]} · ${type} · 第 ${f.day} 天 ${tickTime(f.tick)}`,
+      text: [title, timing, attribution].filter(Boolean).join('\n') }
+  }), '还没有亲自了解或听说的消息。'))
+  return section
+}
+
+/** A clue may only be a sound or a glimpse. Never fill in missing details from the observer's board. */
+function personalPerceptions(student: StudentKernelSnapshot, locales: Map<string, string>, open: boolean) {
+  const clues = student.perceptions ?? []
+  const options = student.activityOptions ?? []
+  const sense = { sight: '看到', sound: '听见', notice: '读到告示', experience: '亲身体验' }
+  const section = document.createElement('details')
+  section.id = 'perceptions'
+  section.open = open
+  const label = document.createElement('summary')
+  const active = student.schedule[student.activeStepIndex]
+  label.textContent = `环境感知 · ${clues.length} 条近期线索` + (options.length ? ` · ${options.length} 项活动` : '')
+  section.append(label)
+  if (options.length) {
+    const intentions = records(options.map(option => {
+      const place = locales.get(option.locale) ?? option.locale
+      const inspect = option.action === 'inspect_activity'
+      const underway = active?.eventId === option.action && active.locale === option.locale
+      const status = inspect ? (underway ? '正在查看' : '想去了解') : (underway ? '正在参加' : '考虑参加')
+      const fact = student.knownFacts?.find(f => f.id === option.id)
+      const source = fact ? `\n第 ${fact.day} 天 ${tickTime(fact.tick)} ${fact.status === 'verified' ? '核实了消息' : '读到告示'}` : ''
+      return {
+        label: status + ' · 兴趣 ' + option.interest,
+        text: inspect ? `去${place}看看具体情况` : `${place} · ${option.title}\n${activityTime(option)}${source}`,
+      }
+    }), '')
+    intentions.classList.add('intentions')
+    section.append(intentions)
+  }
+  const latest = [...clues].sort((a, b) => b.day - a.day || b.tick - a.tick)
+  section.append(records(latest.map(p => ({
+    label: `第 ${p.day} 天 ${tickTime(p.tick)} · ${locales.get(p.locale) ?? p.locale} · ${sense[p.sense]}`,
+    text: `${p.text}\n兴趣 ${p.interest} · ${p.processed ? '已考虑' : '留待下次规划'}`,
+  })), '最近四小时没有新的环境线索。'))
+  return section
+}
+
+function renderMemories(memory: PersonalMemoryView, student: StudentKernelSnapshot, locales: Map<string, string>, peers: readonly StudentKernelSnapshot[],
     boards?: ReturnType<ReplayCampusBridge['getBulletinBoards']>, spoken?: RecordedChatCue[]) {
   const heading = (title: string) => {
     const h = document.createElement('h3')
     h.textContent = title
     return h
   }
-  const when = (tick: number, locale: string) => {
-    const hour = String(Math.floor(tick / 6)).padStart(2, '0')
-    return `${hour}:${String(tick % 6 * 10).padStart(2, '0')} · ${locales.get(locale) ?? locale}`
-  }
+  const when = (tick: number, locale: string) => tickTime(tick) + ' · ' + (locales.get(locale) ?? locale)
+  const names = new Map(peers.map(p => [p.id, p.name]))
+  const titles = new Map(student.knownFacts?.map(f => [f.id, f.title]))
   const panel = element('panel-memory')
   const open = new Set([...panel.querySelectorAll<HTMLDetailsElement>('details[open]')].map(d => d.dataset.dialogue))
   const boardOpen = panel.querySelector<HTMLDetailsElement>('.recorded-boards')?.open ?? false
+  const factsOpen = panel.querySelector<HTMLDetailsElement>('#known-facts')?.open ?? false
+  const cluesOpen = panel.querySelector<HTMLDetailsElement>('#perceptions')?.open ?? false
   panel.replaceChildren(
-    heading('今日见闻'), records([...memory.environmentMemories].reverse().map(m =>
+    ...(student.perceptions || student.activityOptions ? [personalPerceptions(student, locales, cluesOpen)] : []),
+    ...(student.knownFacts ? [knownFacts(student.knownFacts, memory.day, locales, names, factsOpen)] : []),
+    heading('今日见闻'),
+    records([...memory.environmentMemories].reverse().map(m =>
       ({ label: when(m.tick, m.locale), text: m.summary })), '今天还没有校园见闻。'),
-    heading('同学对话'), records([...memory.dialogueMemories].reverse().map(m => ({
-      label: when(m.tick, m.locale) + ' · ' + m.peerIds.map(id => peers.find(p => p.id === id)?.name ?? id).join('、'),
-      text: m.summary, transcript: m,
-    })), '今天还没有对话记录。', open),
+    heading('同学对话'), records([...memory.dialogueMemories].reverse().map(m => {
+      const shared = m.sharedFactIds?.map(id => titles.get(id)).filter(Boolean)
+      const notes = [m.summary]
+      for (const intro of m.introductions ?? []) {
+        const who = intro.studentId === student.id ? '自己' : (names.get(intro.studentId) ?? '同学')
+        notes.push(`${who}介绍了` + [intro.name && '姓名', intro.major && '专业'].filter(Boolean).join('和'))
+      }
+      if (shared?.length) notes.push('分享了' + shared.join('、'))
+      return {
+        label: [when(m.tick, m.locale), m.peerIds.map(id => names.get(id) ?? id).join('、'), m.topic].filter(Boolean).join(' · '),
+        text: notes.join('\n'), transcript: m,
+      }
+    }), '今天还没有对话记录。', open),
     heading('梦境手记'), records([...memory.dreamSummaries].reverse().map(d => ({
       label: `第 ${d.nightOfDay} 天夜里`,
       text: [d.summary, ...d.fuzzyHighlights.map(h => '· ' + h), ...d.unresolvedWishes.map(w => '还想做：' + w)].join('\n'),
@@ -100,6 +176,7 @@ function renderMemories(memory: PersonalMemoryView, locales: Map<string, string>
 
 export function studentHandbook(signal: AbortSignal, locales: Map<string, string>) {
   const options = { signal }
+  const renderDecisions = decisionPanel(locales)
   const personaForm = element<HTMLFormElement>('persona-form')
   const routing = element<HTMLFormElement>('routing-form')
   const provider = routing.elements.namedItem('provider') as HTMLSelectElement
@@ -133,7 +210,8 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
     personaKey = key
     for (const name of personaFields) {
       const field = personaInput(name)
-      const value = name === 'hobbies' ? persona.hobbies.join('、') : persona[name] ?? ''
+      const value = name === 'hobbies' ? persona.hobbies.join('、') : String(persona[name] ?? '')
+      if (field.type === 'number') field.placeholder = replay ? '未记录' : ''
       if (reset || field.value === field.defaultValue) field.value = value
       field.defaultValue = value
     }
@@ -160,7 +238,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
   }
 
   async function readMemory() {
-    if ((!remote && !replay) || !selected || !meta || tab === 'schedule' || loadingMemory) return
+    if ((!remote && !replay) || !selected || !meta || (tab !== 'memory' && tab !== 'persona') || loadingMemory) return
     if (lastRead === revision) return
     lastRead = revision
     loadingMemory = true
@@ -176,7 +254,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
         for (const chat of meta.activeChats ?? []) {
           if (chat.initiatorId === studentId || chat.responderId === studentId) chats.add(chat.id)
         }
-        renderMemories(m, locales, students, replay?.getBulletinBoards(), lines.filter(line => chats.has(line.chatId)))
+        renderMemories(m, selected, locales, students, replay?.getBulletinBoards(), lines.filter(line => chats.has(line.chatId)))
       }
       else element('relationship-list').replaceChildren(records(Object.values(replay ? replay.getRelationships()[selected.id] ?? {} : m.relationships).map(r => ({
         label: `${r.targetName} · ${r.tag} · 熟悉 ${r.familiarity} · 好感 ${r.affinity}`, text: r.memo,
@@ -206,6 +284,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
       showPersona(selected.persona, true)
       readConfig()
     }
+    if (tab === 'decisions' && selected) renderDecisions(selected, students, !!replay)
     const panel = element('panel-' + tab)
     panel.scrollTop = 0
     // Small screens scroll the whole handbook under a sticky tab bar.
@@ -244,6 +323,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
     const bridge = remote, request = scope.signal
     const patch = Object.fromEntries(personaFields.map(key => {
       const value = personaInput(key).value.trim()
+      if (personaInput(key).type === 'number') return [key, Number(value)]
       return [key, key === 'hobbies' ? value.split(/[、，,\n]/).map(s => s.trim()).filter(Boolean) : value]
     }))
     void save(personaForm, async () => {
@@ -296,6 +376,7 @@ export function studentHandbook(signal: AbortSignal, locales: Map<string, string
       showPersona(student.persona, changed)
       if (changed || changedProvider) readConfig()
     }
+    if (tab === 'decisions' && student) renderDecisions(student, peers, !!replay)
     void readMemory()
   }
 }

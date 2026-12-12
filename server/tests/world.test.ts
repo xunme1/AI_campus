@@ -174,7 +174,8 @@ test('offline dream uses actual memories, keeps highlights brief and clamps dire
   relationships.updateRelationship(writer.id, reader.id, { affinity: 999, familiarity: -100 })
   assert.equal(relationships.getRelationships(writer.id)[reader.id].affinity, 100)
   assert.equal(relationships.getRelationships(writer.id)[reader.id].familiarity, 0)
-  memory.recordDialogue(writer.id, { day: 1, tick: 3, locale: plaza, peerIds: [reader.id], summary: '讨论课表', lines: ['你明天几点上课？'] })
+  memory.recordDialogue(writer.id, { day: 1, tick: 3, locale: plaza, peerIds: [reader.id], summary: '互相介绍，讨论课表',
+    introductions: [{ studentId: reader.id, name: reader.name }], lines: ['我叫' + reader.name + '。', '你明天几点上课？'] })
   const dream = await dream_consolidate({ persona: writer, day: 1, memory, relationships })
   assert.ok(dream.summary.startsWith('我') && dream.summary.includes(reader.name))
   assert.ok(dream.fuzzyHighlights.length >= 2 && dream.fuzzyHighlights.length <= 4)

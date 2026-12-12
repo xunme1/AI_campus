@@ -14,6 +14,7 @@ import { CampusSimulationEngine, type EngineOptions } from '../engine'
 import { handleCampusRequest, parseCommand } from '../index'
 import type { SparsePlannerPort } from '../llm/planner'
 import { ScheduleCursor } from '../validator'
+import { familiarPair } from './socialFixture'
 
 const plaza = 'outdoor_plaza_01'
 const [a, b] = defaultPersonas.map(persona => persona.id)
@@ -44,7 +45,8 @@ const planner: SparsePlannerPort = {
 }
 
 async function fixture(t: TestContext, options: EngineOptions = {}) {
-  const engine = await CampusSimulationEngine.create({ planner, rng: () => 1, env: {}, startTick: 48,
+  // This suite also covers the legacy manual start/stop API for embedded clients.
+  const engine = await CampusSimulationEngine.create({ planner, rng: () => 1, env: {}, startTick: 48, automaticRecording: false,
     stateDir: null, recordingsDir: null, ...options })
   t.after(() => engine.dispose())
   return engine
@@ -65,6 +67,7 @@ function api(engine: CampusSimulationEngine, path: string, method = 'GET', body?
 test('world reset replaces the persisted run, keeps model configuration and only resets personas on request', async t => {
   const dirs = temporaryDirectories(t)
   const engine = await fixture(t, dirs)
+  await familiarPair(engine)
   await engine.updatePersona(a, { name: '云青', customNotes: '带着速写本' })
   await meet(engine)
   assert.ok(engine.getWorldState().bulletinBoards.plaza_bulletin_board.some(p => p.title === poster))
@@ -183,13 +186,30 @@ test('reset saves an active run by default before recording the new Day 1, and s
 
 test('recorded keyframes preserve walks, utterances, posters, transcripts, relationships and distinct highlights', async t => {
   const dirs = temporaryDirectories(t)
-  const engine = await fixture(t, { ...dirs, fetchImpl: async () => Response.json({}, { status: 503 }) })
+  const fetchImpl: typeof fetch = async (_, init) => {
+    const body = JSON.parse(String(init?.body)) as { tools?: { function: { name: string } }[] }
+    const tools = body.tools?.map(tool => tool.function.name) ?? []
+    const call = (name: string, args: Record<string, unknown>) => Response.json({ choices: [{ message: {
+      tool_calls: [{ type: 'function', id: 'fixture-' + name, function: { name, arguments: JSON.stringify(args) } }],
+    } }] })
+    if (tools.includes('start_chat')) return call('start_chat', { openingLine: '你中午去食堂吃饭吗？', maxRounds: 2 })
+    if (tools.includes('propose_appointment')) return call('propose_appointment', {
+      activityEventId: 'dine_together', title: '一起吃午饭', locale: 'indoor_dining_hall', startTick: 72,
+      durationSlots: 2, pitch: '十二点一起去食堂吃饭吗？',
+    })
+    if (tools.includes('end_chat')) return call('end_chat', { closingLine: '那我先走啦。' })
+    return Response.json({}, { status: 503 })
+  }
+  const engine = await fixture(t, { ...dirs, fetchImpl })
+  await familiarPair(engine)
   await engine.updateLlmConfig(config)
   const summary = await engine.startRecording('广场的一天')
   const read = () => readFileSync(join(dirs.recordingsDir, summary.id + '.json'), 'utf8')
   assert.equal(JSON.parse(read()).frames.length, 1)
   await meet(engine)
   const accepted = engine.social.appointmentsForDay(1)[0]
+  assert.equal(accepted.hostId, a)
+  assert.equal(accepted.title, '一起吃午饭')
   // A past-due appointment lets the kernel resolve a missed meeting on its normal tick path.
   engine.social.saveAppointment({ ...accepted, id: 'missed-fixture', participantIds: ['student_04', 'student_05'],
     hostId: 'student_04', locale: plaza, startTick: 53 })
@@ -203,7 +223,7 @@ test('recorded keyframes preserve walks, utterances, posters, transcripts, relat
   while (engine.social.activeChatsFor(1).length) await engine.stepTick()
   const completed = engine.recordings.get(summary.id).frames.at(-1)!
   assert.deepEqual(completed.memories[a], engine.getStudentMemory(a))
-  assert.ok(completed.memories[a].dialogueMemories[0].lines.length >= 4)
+  assert.ok(completed.memories[a].dialogueMemories.at(-1)!.lines.length >= 4)
   assert.ok(completed.relationships[a][b].familiarity > live.frames[0].relationships[a][b].familiarity)
   await engine.runNightlyDreams()
   const stopped = await engine.stopRecording()
@@ -341,6 +361,7 @@ function manualAnimationClock() {
 
 test('replay walks along the live geometry, cycles speakers at every speed and seeks the scene and handbook together', async t => {
   const engine = await fixture(t)
+  await familiarPair(engine)
   const recording = await engine.startRecording()
   await meet(engine)
   await engine.stepTick()
@@ -411,6 +432,7 @@ test('world reset drops delayed dream, encounter and chat-turn responses', { tim
         notify(init!.signal!)
         return transport // Deliberately ignores the fetch signal.
       } })
+      if (phase !== 'dream') await familiarPair(engine)
       if (phase === 'chat turn') await meet(engine)
       if (phase === 'encounter') while (engine.meta.tickInDay < 54) await engine.stepTick()
       await engine.updateLlmConfig(config)

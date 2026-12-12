@@ -11,6 +11,9 @@ import { ScheduleTools } from '../scheduleTools'
 import type { SparsePlannerPort } from '../llm/planner'
 import { buildPlanningPrompt, type PlanningInput } from '../llm/prompts'
 import { ScheduleCursor, validateSparseSchedule } from '../validator'
+import { familiarPair } from './socialFixture'
+import { knownPeer } from '../decisions'
+import { willingness } from '../socialChoices'
 
 const a = 'student_01'
 const b = 'student_02'
@@ -21,8 +24,8 @@ const classroom = 'indoor_teaching_building'
 const dining = 'indoor_dining_hall'
 const lake = 'outdoor_mirror_lake'
 const meetingTick = 54
-const opening = '你也刚下课吗，今天好巧呀。'
-const greeting = '是啊，我刚把笔记收起来。'
+const opening = '你中午要去食堂吃饭吗？'
+const greeting = '对，准备去看看午饭有什么。'
 const closing = '我先去交作业啦，回头见。'
 const pitch = '待会一起去食堂尝尝新菜吧。'
 const agreement = '好呀，咱们在食堂门口碰面。'
@@ -37,10 +40,13 @@ function stateDirectory(t: TestContext) {
 
 interface ToolCall { name: string; args: Record<string, unknown> }
 interface Script {
+  openingLine?: string
+  greeting?: string
   rounds?: number
   pass?: boolean
   decline?: boolean
   declineInvitation?: boolean
+  invitationResponse?: Record<string, unknown> | 'error'
   turn?: (id: string, turn: number) => ToolCall | undefined
 }
 interface RequestLog {
@@ -64,17 +70,18 @@ function providers(script: Script) {
     let call: ToolCall
     if (names.includes('start_chat')) {
       call = script.pass ? { name: 'pass_by', args: { reason: '我得先去赶下一节课。' } }
-        : { name: 'start_chat', args: { openingLine: opening, maxRounds: script.rounds ?? 8 } }
+        : { name: 'start_chat', args: { openingLine: script.openingLine ?? opening, maxRounds: script.rounds ?? 8 } }
     } else if (names.includes('accept_chat')) {
       call = script.decline ? { name: 'decline_chat', args: { reply: '我得先去还书，回头再聊！' } }
-        : { name: 'accept_chat', args: { reply: greeting } }
+        : { name: 'accept_chat', args: { reply: script.greeting ?? greeting } }
     } else if (names.includes('reply_chat')) {
       const turn = (turns.get(id) ?? 0) + 1
       turns.set(id, turn)
       const text = id === a ? '第' + turn + '页的笔记还挺有意思。' : '第' + turn + '页我也折了一个角。'
       call = script.turn?.(id, turn) ?? { name: 'reply_chat', args: { text } }
     } else if (names.includes('respond_appointment')) {
-      call = { name: 'respond_appointment', args: { accept: !script.declineInvitation,
+      if (script.invitationResponse === 'error') throw new Error('response unavailable')
+      call = { name: 'respond_appointment', args: script.invitationResponse ?? { accept: !script.declineInvitation,
         reply: script.declineInvitation ? '今天要交作业，下回再约吧。' : agreement } }
     } else {
       const dream = { dreamSummary: '好像又在和同学讨论课堂笔记。', fuzzyHighlights: ['笔记本里的折角', '聊得很投缘'],
@@ -94,6 +101,7 @@ interface Fixture {
   walkTo?: string | Record<string, string>
   script?: Script
   offline?: boolean
+  unfamiliar?: boolean
   stayUntilMidnight?: boolean
   rng?: () => number
   dir?: string
@@ -136,6 +144,7 @@ async function setup(t: TestContext, fixture: Fixture = {}) {
     fetchImpl: network.fetchImpl, startTick: 48 }
   const engine = await CampusSimulationEngine.create(options)
   t.after(() => engine.dispose())
+  if (!fixture.unfamiliar) await familiarPair(engine)
   if (!fixture.offline) {
     await engine.updateLlmConfig({ providers: pair.map(id => ({ id, name: id, model: id, baseUrl: 'http://' + id.replace('_', '-') + '.localhost/v1' })),
       studentProviders: { [a]: a, [b]: b } })
@@ -151,6 +160,146 @@ function current(engine: CampusSimulationEngine, id: string) {
 
 const turnToInvite = (id: string, turn: number) =>
   id === a && turn === 1 ? { name: 'propose_appointment', args: proposal } : undefined
+
+test('one-sided encounter requests stay with the selected student and evaluate each side before model calls', async t => {
+  const { engine, requests } = await setup(t, { unfamiliar: true })
+  assert.equal((await engine.triggerEncounter('student_03')).status, 'unavailable')
+  assert.equal(requests.length, 0)
+  await engine.updatePersona(b, { initiative: 0 })
+  const first = await engine.triggerEncounter(b)
+  assert.equal(first.status, 'passed')
+  assert.equal(first.initiatorId, b)
+  assert.equal(requests.length, 0)
+  assert.equal((await engine.triggerEncounter(a)).status, 'unavailable')
+  assert.ok((engine.students[1].decisionLog!.at(-1)?.score ?? 100) < 50)
+  await stepTo(engine, meetingTick + 2)
+  await engine.updatePersona(b, { initiative: 100 })
+  await engine.updatePersona(a, { receptivity: 0 })
+  const next = await engine.triggerEncounter(b)
+  assert.equal(next.status, 'declined')
+  assert.deepEqual(requests.map(r => r.id), [b])
+  assert.equal(engine.getStudentMemory(a).dialogueMemories.length, 0)
+  const log = engine.students[0].decisionLog!.at(-1)!
+  assert.equal(log.title, '婉拒搭话')
+  assert.equal(log.source, 'rule')
+  assert.equal(log.score, log.factors!.reduce((value, f) => value + f.value, 0))
+})
+
+test('missing the automatic contact draw does not reroll every tick in the same room', async t => {
+  let chance = 1
+  const { engine, requests } = await setup(t, { rng: () => chance })
+  chance = 0
+  await stepTo(engine, meetingTick + 3)
+  assert.equal(requests.length, 0)
+  assert.equal(engine.getSocialState().activeChats.length, 0)
+})
+
+test('genuine history controls the first slot, hides both identities, preserves short replies and blocks forged invitations', async t => {
+  const { engine, requests } = await setup(t, { unfamiliar: true, script: {
+    openingLine: '陈子谦，上回聊的算法怎么样了？', greeting: '嗯',
+    turn: (id, round) => turnToInvite(id, round) ?? { name: 'end_chat', args: { closingLine: '好' } },
+  } })
+  await engine.updatePersona(a, { initiative: 100 })
+  for (const id of pair) engine.relationships.updateRelationship(id, id === a ? b : a, { familiarity: 99 })
+  const result = await engine.triggerEncounter(a)
+  assert.equal(result.status, 'started')
+  const [chat] = engine.getSocialState().activeChats
+  assert.equal(chat.maxSlots, 1)
+  assert.equal(chat.lines.length, 4)
+  assert.equal(chat.lines[1].text, '嗯')
+  assert.equal(chat.lines[3].text, '好')
+  for (const request of requests) {
+    const text = request.messages.map(m => m.content).join('\n')
+    assert.doesNotMatch(text, request.id === a ? /陈子谦|计算机科学/ : /林知遥|建筑学/)
+    assert.ok(!request.tools.includes('propose_appointment'))
+  }
+  assert.doesNotMatch(chat.lines.map(l => l.text).join(''), /陈子谦|林知遥|上回|一起/)
+  assert.equal(engine.getSocialState().appointments.length, 0)
+  await engine.stepTick()
+  assert.equal(engine.getSocialState().activeChats.length, 0)
+  assert.deepEqual(knownPeer(engine.memory, a, b), { count: 1 })
+  assert.ok(engine.students[0].decisionLog?.some(log => log.source === 'fallback' && !!log.fallback))
+})
+
+test('the speaker alone recalls their actual meal and a model cannot claim to be starving afterwards', async t => {
+  const { engine, requests } = await setup(t, { script: { openingLine: '子谦，你去哪里？', greeting: '我还没吃饭，饿坏了。' } })
+  engine.memory.recordEnvironment(b, { day: 1, tick: 53, locale: dining, eventId: 'dine_together',
+    summary: '在食堂用餐。', details: { status: 'completed', dish: '青菜汤面' } })
+  engine.memory.recordEnvironment(b, { day: 1, tick: 54, locale: dining, eventId: 'dine_together',
+    summary: '取消了约饭。', details: { status: 'cancelled', dish: '虚构早餐' } })
+  const result = await engine.triggerEncounter(a, b)
+  assert.equal(result.status, 'started')
+  const lines = engine.getSocialState().activeChats[0].lines
+  assert.doesNotMatch(lines[0].text, /子谦/)
+  assert.equal(lines[1].text, '我刚吃过了。')
+  assert.match(JSON.stringify(requests.find(r => r.id === b)?.messages), /已吃完早餐，吃的是青菜汤面/)
+  assert.doesNotMatch(JSON.stringify(requests.find(r => r.id === a)?.messages), /青菜汤面|虚构早餐/)
+  assert.doesNotMatch(JSON.stringify(requests.find(r => r.id === b)?.messages), /虚构早餐/)
+})
+
+test('an urgent meal takes priority over an encounter and does not consume either model call', async t => {
+  const { engine, requests } = await setup(t)
+  engine.students[0].hunger = 85
+  const result = await engine.triggerEncounter(a, b)
+  assert.equal(result.status, 'unavailable')
+  assert.match(result.message, /先去吃饭/)
+  assert.equal(requests.length, 0)
+})
+
+test('only a speaker introducing themselves can teach the listener their name and major', async t => {
+  const { engine } = await setup(t, { unfamiliar: true, script: { greeting: '我叫陈子谦，我学计算机科学。' } })
+  await engine.updatePersona(a, { initiative: 100 })
+  await engine.triggerEncounter(a)
+  await engine.stepTick()
+  assert.deepEqual(knownPeer(engine.memory, a, b), { count: 1, name: '陈子谦', major: '计算机科学' })
+  assert.deepEqual(knownPeer(engine.memory, b, a), { count: 1 })
+})
+
+test('the fact tool transfers only a spoken excerpt, never a forged ID or a private prompt', async t => {
+  for (const valid of [true, false]) {
+    const { engine, requests } = await setup(t, { unfamiliar: true, script: {
+      openingLine: '公告栏上写的什么呀？', greeting: '嗯？',
+      turn: id => id === a ? { name: 'share_information', args: { infoId: valid ? 'bulletin:seen' : 'bulletin:guessed' } }
+        : { name: 'reply_chat', args: { text: '谢谢' } },
+    } })
+    await engine.updatePersona(a, { initiative: 100 })
+    const [sender, listener] = engine.students
+    sender.knownFacts = [{ id: 'bulletin:seen', kind: 'bulletin', title: '周末读书会招募',
+      content: '周六下午三点碰头，每人带一本最近读过的书。', locale: plaza,
+      day: 1, tick: 50, sourceDay: 1, status: 'direct', sourceId: 'seen', hops: 0 }]
+    await engine.triggerEncounter(a, b)
+    const [chat] = engine.getSocialState().activeChats
+    assert.ok(requests.some(r => r.id === a && r.tools.includes('share_information')))
+    assert.ok(requests.filter(r => r.id === b).every(r => r.messages.every(m => !m.content.includes('每人带一本'))))
+    const shared = chat.lines.find(l => l.factId)
+    const heard = listener.knownFacts?.find(f => f.id === 'bulletin:seen')
+    if (valid) {
+      assert.ok(shared && heard)
+      assert.equal(heard.status, 'heard')
+      assert.equal(heard.fromId, a)
+      assert.equal(heard.hops, 1)
+      assert.ok(shared.text.includes(heard.title) && shared.text.includes(heard.content))
+      assert.ok(!heard.content.includes('每人带一本'))
+      assert.ok(listener.goals?.some(g => g.factId === heard.id && g.status === 'pending'))
+    } else {
+      assert.equal(shared, undefined)
+      assert.equal(heard, undefined)
+    }
+    await engine.stepTick()
+    assert.deepEqual(engine.getStudentMemory(b).dialogueMemories[0].sharedFactIds, valid ? ['bulletin:seen'] : [])
+  }
+})
+
+test('social fatigue counts recent duration and frequency, then clears two hours after the chat', async t => {
+  const { engine } = await setup(t)
+  const student = engine.students[0], relationship = engine.getRelationships()[a][b]
+  const [dialogue] = engine.memory.dialogues(a)
+  const fatigue = (slots: number, tick: number, count = 1) => willingness(student, true, 1, meetingTick, plaza,
+    relationship, Array(count).fill({ ...dialogue, tick, slots }), Infinity).factors.find(f => f.label === '近两小时的交谈')?.value ?? 0
+  assert.equal(fatigue(1, meetingTick - 13), 0)
+  assert.ok(fatigue(3, meetingTick - 5) < fatigue(1, meetingTick - 5))
+  assert.equal(fatigue(3, meetingTick - 5, 2), -25)
+})
 
 test('a late chat handoff resumes the walk and commits a valid segment through midnight', async t => {
   const { engine } = await setup(t, { offline: true })
@@ -227,9 +376,9 @@ for (const [venue, budget] of [[plaza, 4], [library, 2]] as const) {
     const cooldown = engine.getSocialState().cooldowns[[a, b].sort().join('::')]
     assert.equal(cooldown.untilTick, meetingTick + budget + 8)
     assert.ok(engine.students.every(s => !s.faceToward && !s.chatPartnerId))
-    const memory = engine.getStudentMemory(a).dialogueMemories[0]
+    const memory = engine.getStudentMemory(a).dialogueMemories.at(-1)!
     assert.equal(memory.lines.length, 2 + budget * 4)
-    assert.deepEqual(memory.lines, engine.getStudentMemory(b).dialogueMemories[0].lines)
+    assert.deepEqual(memory.lines, engine.getStudentMemory(b).dialogueMemories.at(-1)!.lines)
   })
 }
 
@@ -246,7 +395,7 @@ test('either partner may end any round, including round one, at ceil(rounds / 2)
         await engine.stepTick()
       }
       assert.equal(engine.getSocialState().activeChats.length, 0)
-      const lines = engine.getStudentMemory(a).dialogueMemories[0].lines
+      const lines = engine.getStudentMemory(a).dialogueMemories.at(-1)!.lines
       assert.match(lines.at(-1)!, /我先去交作业啦，回头见/)
       assert.equal(lines.length, 2 + 2 * (endRound - 1) + (endingSpeaker === a ? 1 : 2))
     })
@@ -281,7 +430,7 @@ test('bound providers alternate, both remember every spoken line, and affinity w
   const spoken = requests.map(r => String(r.call?.args.openingLine ?? r.call?.args.reply ?? r.call?.args.text))
   for (const id of pair) {
     const peer = id === a ? b : a
-    const memory = engine.getStudentMemory(id).dialogueMemories[0]
+    const memory = engine.getStudentMemory(id).dialogueMemories.at(-1)!
     assert.deepEqual(memory.peerIds, [peer])
     assert.equal(memory.locale, plaza)
     assert.ok(memory.summary)
@@ -299,7 +448,7 @@ test('bound providers alternate, both remember every spoken line, and affinity w
     assert.equal(relation.affinity, before[id][peer].affinity + 4)
     assert.equal(relation.familiarity, before[id][peer].familiarity + 2)
     assert.equal(relation.memo, '愿意和我分享笔记。')
-    assert.equal(engine.memory.archivedDay(id, 1)?.dialogueMemories.length, 1)
+    assert.equal(engine.memory.archivedDay(id, 1)?.dialogueMemories.filter(d => d.tick >= meetingTick).length, 1)
   }
 })
 
@@ -323,6 +472,115 @@ test('face-to-face invitations reject the wrong locale, activity, duration, trav
       assert.ok(engine.students.every(s => !s.schedule.some(step => step.args.appointment_id)))
     })
   }
+})
+
+const tomorrow = { ...proposal, day: 2, pitch: '明天中午一起去食堂吃饭吗？' }
+
+function futureScript(args: Record<string, unknown>, invitationResponse?: Script['invitationResponse']): Script {
+  return { rounds: 2, invitationResponse, turn: (id, round) =>
+    id === a && round === 1 ? { name: 'propose_appointment', args } : undefined }
+}
+
+test('a confirmed next-day plan survives recording and restart, then anchors both schedules only on its day', async t => {
+  const { engine, requests, options, inputs } = await setup(t, { dir: stateDirectory(t), script: futureScript(tomorrow) })
+  const { id } = await engine.startRecording()
+  assert.equal((await engine.triggerEncounter(a, b)).status, 'started')
+  const [appt] = engine.getSocialState().appointments
+  assert.equal(appt.day, 2)
+  assert.deepEqual(appt.acceptedIds, pair)
+  assert.ok(requests.some(r => r.tools.includes('respond_appointment')
+    && r.messages.some(m => m.content.includes('第 2 天 周二') && m.content.includes('12:00'))))
+  assert.equal(engine.meta.appointments?.[0]?.day, 2)
+  for (const student of pair) {
+    assert.equal(engine.social.activeAppointmentsFor(student, 1).length, 0)
+    assert.equal(engine.social.upcomingFor(student, 1)[0].id, appt.id)
+    assert.ok(!engine.getStudentMemory(student).todaySchedule.some(step => step.args.appointment_id))
+  }
+  await engine.stepTick()
+  await engine.stopRecording()
+  const copy = engine.recordings.importRecording(engine.recordings.getCompact(id))
+  assert.equal(engine.recordings.get(copy.id).frames.at(-1)?.appointments?.[0]?.day, 2)
+  assert.match(engine.memory.dialogues(a).at(-1)!.summary, /第 2 天 周二 12:00/)
+  const restored = await CampusSimulationEngine.create(options)
+  t.after(() => restored.dispose())
+  assert.equal(restored.social.upcomingFor(b, 1)[0].id, appt.id)
+  await stepTo(restored, 143)
+  assert.ok(inputs.some(i => i.day === 1 && buildPlanningPrompt(i).includes('未来（第 2 天 周二）')))
+  await restored.stepTick()
+  assert.equal(restored.meta.day, 2)
+  for (const student of pair) {
+    const anchors = restored.getStudentMemory(student).todaySchedule.filter(step => step.args.appointment_id === appt.id)
+    assert.equal(anchors.length, 1)
+    assert.equal(anchors[0].startTick, 72)
+  }
+  await stepTo(restored, 74)
+  assert.equal(restored.getSocialState().appointments[0].status, 'completed')
+})
+
+test('cross-day invitations respect the date horizon, wake-up route, both timetables and existing commitments', async t => {
+  const invalid = [
+    { day: 0 }, { day: 9 }, { day: '2' }, { day: 2.5 }, { day: undefined },
+    { startTick: 45 }, { startTick: 54 }, { startTick: 60 }, { startTick: 83 }, { startTick: 134 },
+  ]
+  for (const change of invalid) {
+    const { engine, requests } = await setup(t, { script: futureScript({ ...tomorrow, ...change }) })
+    await engine.triggerEncounter(a, b)
+    assert.ok(!requests.some(r => r.tools.includes('respond_appointment')), JSON.stringify(change))
+    assert.equal(engine.getSocialState().appointments.length, 0)
+  }
+  const first = await setup(t, { script: futureScript({ ...tomorrow, day: 8, pitch: '下周一中午一起去食堂吗？' }) })
+  await first.engine.triggerEncounter(a, b)
+  const [booked] = first.engine.getSocialState().appointments
+  assert.equal(booked.day, 8)
+  const { engine, requests } = await setup(t, { script: futureScript(tomorrow) })
+  engine.social.saveAppointment({ ...booked, day: 2, participantIds: [b, 'student_03'], locale: library, startTick: 74 })
+  await engine.triggerEncounter(a, b)
+  assert.ok(!requests.some(r => r.tools.includes('respond_appointment')))
+  assert.equal(engine.getSocialState().appointments.length, 1)
+})
+
+test('ordinary dialogue cannot promise an unregistered meeting, even in a farewell', async t => {
+  const { engine } = await setup(t, { script: {
+    openingLine: '周六三点图书馆见！', greeting: '那就说定了。',
+    turn: id => id === a ? { name: 'reply_chat', args: { text: '周六下午三点？我想先找你试聊一轮。' } }
+      : { name: 'end_chat', args: { closingLine: '好呀，不见不散。' } },
+  } })
+  await engine.triggerEncounter(a, b)
+  const [chat] = engine.getSocialState().activeChats
+  assert.doesNotMatch(chat.lines.map(l => l.text).join(''), /周六|说定了|不见不散/)
+  assert.equal(chat.appointmentIds.length, 0)
+  await engine.stepTick()
+  assert.doesNotMatch(engine.memory.dialogues(a).at(-1)!.summary, /约好/)
+})
+
+test('a missing or contradictory answer cannot confirm a plan on behalf of the listener', async t => {
+  const invalid = await setup(t, { script: { rounds: 1, turn: () => ({ name: 'invalid', args: {} }) } })
+  await invalid.engine.triggerEncounter(a, b)
+  assert.equal(invalid.engine.getSocialState().appointments.length, 0)
+  assert.ok(!invalid.requests.some(r => r.tools.includes('respond_appointment')))
+  for (const answer of ['error', { accept: true, reply: '抱歉，那天没空。' }, { accept: false, reply: '好，到时候见。' }, { reply: '好呀。' }] as const) {
+    const { engine, requests } = await setup(t, { script: futureScript(tomorrow, answer) })
+    await engine.triggerEncounter(a, b)
+    assert.ok(requests.some(r => r.tools.includes('respond_appointment')))
+    assert.equal(engine.getSocialState().appointments.length, 0)
+    assert.doesNotMatch(engine.getSocialState().activeChats[0].lines.map(l => l.text).join(''), /到时候见|说好啦/)
+  }
+})
+
+test('a legacy chat can finish without scores or a cached exchange, without inventing consent', async t => {
+  const { engine, requests } = await setup(t, { script: { rounds: 4 } })
+  await engine.triggerEncounter(a, b)
+  const [chat] = engine.social.activeChatsFor(1)
+  delete chat.scores
+  delete chat.exchange
+  engine.social.saveChat(chat)
+  requests.length = 0
+  await stepTo(engine, meetingTick + 2)
+  assert.equal(engine.social.activeChatsFor(1).length, 0)
+  assert.ok(requests.some(r => r.tools.includes('reply_chat')))
+  assert.ok(!requests.some(r => r.tools.includes('propose_appointment')))
+  assert.equal(engine.social.visibleAppointments(1).length, 0)
+  assert.ok(engine.memory.dialogues(a).at(-1)?.lines.length)
 })
 
 test('a live-registered activity appears in prompts, lands in two schedules, persists and completes in adjacent seats', async t => {
@@ -370,7 +628,7 @@ test('a live-registered activity appears in prompts, lands in two schedules, per
   assert.equal(engine.getSocialState().appointments.length, 1)
   assert.equal(requests.filter(r => r.tools.includes('respond_appointment')).length, 1)
   for (const id of pair) {
-    const memory = engine.getStudentMemory(id).dialogueMemories[0]
+    const memory = engine.getStudentMemory(id).dialogueMemories.at(-1)!
     assert.ok(memory.lines.some(line => line.includes(pitch)))
     assert.ok(memory.lines.some(line => line.includes(agreement)))
   }
@@ -399,8 +657,41 @@ test('a live-registered activity appears in prompts, lands in two schedules, per
   }
 })
 
-test('cancelling an accepted future step removes the lock and records the reason on both sides', async t => {
+test('a noon promise leaves room for morning class and records one real serving for each diner', async t => {
   const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInvite } })
+  await engine.triggerEncounter(a, b)
+  await engine.stepTick()
+  const [appointment] = engine.getSocialState().appointments
+  for (const id of pair) {
+    assert.equal(current(engine, id).approachForAppointmentId, undefined)
+    assert.equal(engine.students.find(s => s.id === id)!.destination, classroom)
+  }
+  await stepTo(engine, appointment.startTick + appointment.durationSlots)
+  assert.equal(engine.getSocialState().appointments[0].status, 'completed')
+  for (const id of pair) {
+    const events = engine.getStudentMemory(id).environmentMemories
+    assert.ok(events.some(e => e.eventId === 'attend_class'))
+    const servings = events.filter(e => e.eventId === 'eat_at_canteen' || e.eventId === 'dine_together')
+    assert.equal(servings.length, 1)
+    const { appointmentId, dish, meal, status } = servings[0].details
+    assert.equal(appointmentId, appointment.id)
+    assert.equal(status, 'completed')
+    assert.equal(meal, 'lunch')
+    assert.ok(engine.getWorldState().dailyMenu.lunch.includes(String(dish)))
+    const s = engine.students.find(s => s.id === id)!
+    assert.ok(s.knownFacts?.some(f => f.kind === 'dish' && f.status === 'direct' && f.title === dish))
+    assert.equal(planFallbackSegment({ student: s, currTick: engine.meta.tickInDay, currLocale: dining,
+      topology: engine.topology, day: 1, weather: 'clear' }, [], [], events).some(p => p.eventId === 'eat_at_canteen'), false)
+  }
+})
+
+// These three cases need the appointment approach to have started immediately
+// after the chat. A noon appointment now leaves room for other morning plans.
+const turnToInviteSoon = (id: string, turn: number) => id === a && turn === 1
+  ? { name: 'propose_appointment', args: { ...proposal, startTick: 63 } } : undefined
+
+test('cancelling an accepted future step removes the lock and records the reason on both sides', async t => {
+  const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInviteSoon } })
   await engine.triggerEncounter(a, b)
   await engine.stepTick()
   const [appt] = engine.getSocialState().appointments
@@ -430,7 +721,7 @@ test('cancelling an accepted future step removes the lock and records the reason
 })
 
 test('cancelling after departure preserves the real journey and a separately planned meal, and releases waiting', async t => {
-  const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInvite } })
+  const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInviteSoon } })
   await engine.triggerEncounter(a, b)
   await stepTo(engine, meetingTick + 2)
   const [appointment] = engine.getSocialState().appointments
@@ -459,7 +750,7 @@ test('cancelling after departure preserves the real journey and a separately pla
 test('cancellation releases students already waiting nearby or resuming an approach from their door', async t => {
   for (const phase of ['waiting', 'resuming'] as const) {
     await t.test(phase, async t => {
-      const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInvite } })
+      const { engine } = await setup(t, { script: { rounds: 2, turn: turnToInviteSoon } })
       await engine.triggerEncounter(a, b)
       await engine.stepTick()
       const [appointment] = engine.getSocialState().appointments
@@ -472,6 +763,9 @@ test('cancellation releases students already waiting nearby or resuming an appro
         assert.equal(current(engine, a).eventId, 'resume_move')
         assert.equal(engine.students[0].interruptedTrip?.elapsedRatio, 0)
       }
+      const blocked = await engine.triggerEncounter(a)
+      assert.equal(blocked.status, 'unavailable')
+      assert.match(blocked.message, /赴约/)
       assert.equal((await engine.applyScheduleTool(b, 'cancel_schedule_step',
         { startTick: appointment.startTick, reason: '临时得改个安排。' })).ok, true)
       for (const student of engine.students.slice(0, 2)) {
@@ -586,7 +880,7 @@ test('a conversation at 23:50 spends its last slot before day one is archived', 
   assert.equal(engine.meta.tickInDay, 0)
   assert.equal(engine.getSocialState().activeChats.length, 0)
   for (const id of pair) {
-    const [dialogue] = engine.memory.archivedDay(id, 1)!.dialogueMemories
+    const dialogue = engine.memory.archivedDay(id, 1)!.dialogueMemories.at(-1)!
     assert.ok(dialogue.lines.some(line => line.includes(opening)))
     assert.equal(engine.getStudentMemory(id).dialogueMemories.length, 0)
   }
@@ -631,8 +925,8 @@ test('unconfigured students can complete a real conversation locally', async t =
   for (let i = 0; i < 4 && engine.getSocialState().activeChats.length; i++) await engine.stepTick()
   assert.equal(requests.length, 0)
   assert.equal(engine.getSocialState().activeChats.length, 0)
-  assert.ok(engine.getStudentMemory(a).dialogueMemories[0].lines.length >= 3)
-  assert.deepEqual(engine.getStudentMemory(a).dialogueMemories[0].lines, engine.getStudentMemory(b).dialogueMemories[0].lines)
+  assert.ok(engine.getStudentMemory(a).dialogueMemories.at(-1)!.lines.length >= 3)
+  assert.deepEqual(engine.getStudentMemory(a).dialogueMemories.at(-1)!.lines, engine.getStudentMemory(b).dialogueMemories.at(-1)!.lines)
 })
 
 test('walkers on distant outdoor roads cannot trigger a remote chat', async t => {
@@ -655,8 +949,8 @@ test('turning down an invitation records the spoken exchange without creating a 
   for (const id of pair) {
     const memory = engine.getStudentMemory(id)
     assert.ok(!memory.todaySchedule.some(s => s.args.appointment_id))
-    assert.ok(memory.dialogueMemories[0].lines.some(line => line.includes(pitch)))
-    assert.ok(memory.dialogueMemories[0].lines.some(line => line.includes('今天要交作业，下回再约吧。')))
+    assert.ok(memory.dialogueMemories.at(-1)!.lines.some(line => line.includes(pitch)))
+    assert.ok(memory.dialogueMemories.at(-1)!.lines.some(line => line.includes('今天要交作业，下回再约吧。')))
   }
 })
 
@@ -674,7 +968,7 @@ test('a recovered chat continues its next two rounds without replaying lines or 
   assert.deepEqual(next.lines.slice(before.lines.length).map(line => line.round), [3, 3, 4, 4])
   await stepTo(restored, meetingTick + 3)
   assert.equal(restored.getSocialState().activeChats.length, 0)
-  assert.equal(restored.getStudentMemory(a).dialogueMemories.length, 1)
+  assert.equal(restored.getStudentMemory(a).dialogueMemories.filter(d => d.tick >= meetingTick).length, 1)
   assert.equal(restored.getRelationships()[a][b].familiarity, engine.getRelationships()[a][b].familiarity + 2)
 })
 

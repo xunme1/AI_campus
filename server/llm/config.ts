@@ -148,7 +148,7 @@ export class LlmConfigStore {
     return provider.apiKey ?? (provider.apiKeyEnv ? this.env[provider.apiKeyEnv] : undefined)
   }
 
-  /** Used only by the archive writer to redact credentials from user-authored text. */
+  /** Used by the archive writer and decision log to redact user-authored text. */
   secretValues(): string[] {
     return this.config.providers.flatMap(provider => {
       const key = this.key(provider)

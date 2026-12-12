@@ -25,6 +25,7 @@ export interface LightSource {
   color: THREE.Color
   /** 夜里亮灯的程度超过它才亮（0～1），一盏盏错开 */
   on: number
+  enabled?: boolean
   /** 窗、屋里的灯和屋里道具的灯属于哪栋房子：屋顶掀开时窗光换成屋里的光 */
   house?: string
 }
@@ -290,6 +291,12 @@ export class LightMap {
     this.refresh()
   }
 
+  /** 活动灯具按需点亮，拖动录像进度时复用原来的光源。 */
+  setEnabled(lights: LightSource[], enabled: boolean) {
+    for (const lamp of lights) lamp.enabled = enabled
+    this.refresh()
+  }
+
   /** 光源 i 此刻的亮度（0～1），入夜时逐个亮起 */
   level(on: number) {
     return Math.max(0, Math.min(1, (this.lit - on) / FADE))
@@ -304,7 +311,7 @@ export class LightMap {
       const opened = s.house !== undefined && this.open.has(s.house)
       const visible =
         s.kind === 'room' || s.kind === 'prop' ? opened : s.kind === 'window' ? !opened : true
-      const v = visible ? this.level(s.on) : 0
+      const v = visible && s.enabled !== false ? this.level(s.on) : 0
       if (Math.abs(v - this.levels[i]) > 0.001) {
         this.levels[i] = v
         params.setW(i, v)

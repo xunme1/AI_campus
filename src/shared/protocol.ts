@@ -1,4 +1,5 @@
 import type { Point } from '../campusRoutes'
+import type { CampusActivity } from './activities'
 
 export type CampusWeather = 'clear' | 'cloudy' | 'rain' | 'snow'
 
@@ -180,6 +181,7 @@ export interface StudentFrame {
 
 /** Complete serializable snapshot. tick is a transport sequence, including sub-tick walking frames. */
 export interface CampusWorldFrame {
+  activities?: readonly CampusActivity[]
   tick: number
   /** Place residents immediately after a discontinuous change of time or source. */
   snap?: boolean

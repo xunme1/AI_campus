@@ -31,10 +31,15 @@
       <symbol id="i-model" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10"/><circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3zM4 7h1m14 0h1M4 12h1m14 0h1M4 17h1m14 0h1"/></symbol>
       <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m0 4v4l3 2m3-8 2-2"/></symbol>
       <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M15 4.5a3.5 3.5 0 0 1 0 7M18 14q4 1 4 6"/></symbol>
       <symbol id="i-zap" viewBox="0 0 24 24"><path d="m14 2-11 12h8l-1 8 11-13h-8z" fill="currentColor"/></symbol>
       <symbol id="i-meal" viewBox="0 0 24 24"><path d="M4 3v6q3.4 4.4 7 0V3M7.5 3v18M19 21V3q-4 2-4 10h4"/></symbol>
       <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M9 6h8a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h8"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5h.5m3 0h.5m3 0h.5"/></symbol>
+      <symbol id="i-concert" viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></symbol>
+      <symbol id="i-drink" viewBox="0 0 24 24"><path d="M3 9h14v5a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM17 10h2a3 3 0 0 1 0 6h-2M2 22h17M7 3v3m4-4v4m4-3v3"/></symbol>
+      <symbol id="i-exhibition" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m3 18 5-4 3 2 5-6 5 5"/></symbol>
     </svg>
     <main id="map" aria-label="可交互的高清像素校园地图"></main>
     <header class="campus-title float">
@@ -91,13 +96,21 @@
             <select id="kernel-speed" aria-label="播放速度">
               <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
             </select>
-            <button id="record-toggle" class="record-toggle" type="button" hidden>开始录制</button>
+            <button id="record-toggle" type="button" hidden>导出录像</button>
           </div>
-          <div class="weather-picker" role="group" aria-label="天气">
-            <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴天</button>
-            <button type="button" data-weather="cloudy" aria-pressed="false"><svg class="icon"><use href="#i-cloud"/></svg>多云</button>
-            <button type="button" data-weather="rain" aria-pressed="false"><svg class="icon"><use href="#i-rain"/></svg>雨</button>
-            <button type="button" data-weather="snow" aria-pressed="false"><svg class="icon"><use href="#i-snow"/></svg>雪</button>
+          <button type="button" id="auto-pause" aria-haspopup="dialog" aria-controls="pause-dialog" hidden>
+            <svg class="icon"><use href="#i-timer"/></svg>自动暂停<span id="pause-target">未设置</span>
+          </button>
+          <div class="environment-tools">
+            <div class="weather-picker" role="group" aria-label="天气">
+              <button type="button" data-weather="clear" aria-pressed="true"><svg class="icon"><use href="#i-sun"/></svg>晴天</button>
+              <button type="button" data-weather="cloudy" aria-pressed="false"><svg class="icon"><use href="#i-cloud"/></svg>多云</button>
+              <button type="button" data-weather="rain" aria-pressed="false"><svg class="icon"><use href="#i-rain"/></svg>雨</button>
+              <button type="button" data-weather="snow" aria-pressed="false"><svg class="icon"><use href="#i-snow"/></svg>雪</button>
+            </div>
+            <button id="open-activities" type="button" aria-haspopup="dialog" aria-controls="activities-dialog" hidden>
+              <svg class="icon"><use href="#i-calendar"/></svg>校园动态
+            </button>
           </div>
         </section>
         <div id="guide-content" class="guide-content">
@@ -105,6 +118,7 @@
             <div><strong id="replay-heading"></strong><small>只读 · 拖动时间轴查看此刻的校园</small></div>
             <button id="exit-replay" type="button">退出回放</button>
           </div>
+          <p id="kernel-version-warning" role="alert" hidden></p>
           <p id="thinking-banner" role="status" hidden></p>
           <section class="roster" aria-labelledby="students-label">
             <div class="section-title"><h2 id="students-label"><svg class="icon"><use href="#i-group"/></svg>在校学生 <span id="student-count" class="count"></span></h2>
@@ -123,10 +137,11 @@
                 <button type="button" role="tab" id="tab-schedule" aria-selected="true" aria-controls="panel-schedule">日程</button>
                 <button type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="panel-memory" tabindex="-1">记忆与梦境</button>
                 <button type="button" role="tab" id="tab-persona" aria-selected="false" aria-controls="panel-persona" tabindex="-1">关系与人设</button>
+                <button type="button" role="tab" id="tab-decisions" aria-selected="false" aria-controls="panel-decisions" tabindex="-1">目标与决策</button>
               </div>
               <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule">
                 <div id="today-appointments" hidden>
-                  <h3>今日约定</h3>
+                  <h3>我的约定</h3>
                   <ul id="appointment-list"></ul>
                 </div>
                 <div class="inspector-title"><h3>今日行程</h3><span id="step-progress"></span></div>
@@ -141,6 +156,13 @@
                 <div id="relationship-list"></div>
                 <form id="persona-form" class="handbook-form">
                   <h3>我的人设</h3>
+                  <fieldset class="social-tendencies">
+                    <legend>行为倾向 <small>0 至 100，越高倾向越强</small></legend>
+                    <label>主动搭话倾向<input name="initiative" type="number" inputmode="numeric" min="0" max="100" step="1" required /></label>
+                    <label>接受搭话倾向<input name="receptivity" type="number" inputmode="numeric" min="0" max="100" step="1" required /></label>
+                    <label>环境观察倾向<input name="observation" type="number" inputmode="numeric" min="0" max="100" step="1" required aria-describedby="observation-help" /></label>
+                    <small id="observation-help">观察倾向和个人爱好会影响学生留意到哪些线索。</small>
+                  </fieldset>
                   <label>性格<textarea name="personality" required rows="2"></textarea></label>
                   <label>爱好（用顿号分隔）<input name="hobbies" /></label>
                   <label>生活与学习习惯<textarea name="habits" required rows="2"></textarea></label>
@@ -153,6 +175,12 @@
                   <label>这位同学的模型<select name="provider"></select></label>
                   <button type="submit">保存模型分配</button>
                 </form>
+              </div>
+              <div id="panel-decisions" role="tabpanel" aria-labelledby="tab-decisions" hidden>
+                <div class="inspector-title"><h3>今日目标</h3><span class="count" id="goal-progress"></span></div>
+                <ul id="goal-list"></ul>
+                <div class="inspector-title"><h3>决策日志</h3><span class="count" id="decision-count"></span></div>
+                <ol id="decision-log" aria-label="今日决策，最新在前"></ol>
               </div>
             </div>
           </section>
@@ -168,35 +196,78 @@
             <button id="move" aria-label="移动前往" class="primary" type="button" title="移动前往"><svg class="icon"><use href="#i-walk"/></svg>前往</button>
             <button id="speak" type="button" aria-label="测试气泡" title="测试气泡"><svg class="icon"><use href="#i-bubble"/></svg>气泡</button>
             <button id="interrupt" type="button" aria-label="测试打断重排" title="测试打断重排" hidden><svg class="icon"><use href="#i-route"/></svg>重排</button>
-            <button id="encounter" type="button" aria-label="测试偶遇" title="测试偶遇" hidden><svg class="icon"><use href="#i-group"/></svg>偶遇</button>
+            <button id="encounter" type="button" aria-label="尝试偶遇附近同学" title="让这位学生尝试与附近同学搭话" hidden><svg class="icon"><use href="#i-group"/></svg>偶遇</button>
           </div>
         </div>
       </div>
     </aside>
+    <dialog id="activities-dialog" class="archive-dialog" aria-labelledby="activities-title">
+      <header>
+        <div><h2 id="activities-title">校园动态</h2><p id="activities-time"></p></div>
+        <button id="close-activities" type="button">关闭</button>
+      </header>
+      <ul id="activity-list"></ul>
+      <p class="activity-hint">选择活动可定位地图。学生需要自己发现或听同学转告。</p>
+    </dialog>
+    <dialog id="pause-dialog" class="archive-dialog" aria-labelledby="pause-title">
+      <form id="pause-form" class="handbook-form">
+        <header>
+          <div><h2 id="pause-title">自动暂停</h2><p id="pause-now"></p></div>
+          <button type="button" id="pause-close">关闭</button>
+        </header>
+        <label>暂停方式
+          <select id="pause-mode">
+            <option value="duration">再运行一段校园时间</option>
+            <option value="campus">到指定校园时刻</option>
+            <option value="clock">按现实时间倒计时</option>
+          </select>
+        </label>
+        <div id="pause-campus-fields">
+          <label><span id="pause-day-label">天数</span><input id="pause-day" type="number" value="1" min="0" step="1" required inputmode="numeric"></label>
+          <label>小时<select id="pause-hour"></select></label>
+          <label>分钟<select id="pause-minute"></select></label>
+        </div>
+        <label id="pause-clock-fields" hidden>现实分钟数<input type="number" id="pause-clock" required min="1" step="1" value="30" inputmode="numeric" disabled></label>
+        <div id="pause-preview"><strong id="pause-when"></strong><p id="pause-hint"></p></div>
+        <p id="pause-error" class="dialog-status" role="alert" hidden></p>
+        <footer>
+          <button type="button" id="pause-clear" hidden>取消定时</button>
+          <button type="button" id="pause-save">仅设置</button>
+          <button type="submit" id="pause-confirm">设置并播放</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog id="reset-dialog" class="archive-dialog" aria-labelledby="reset-title">
       <form id="reset-form" class="handbook-form">
         <header><h2 id="reset-title">重置世界</h2></header>
-        <p>清空本轮校园的日程、记忆、关系和公告。六位同学将回到宿舍，从第 1 天暂停开始。</p>
+        <p>清空本轮校园的日程、记忆、感知、已知信息、关系、目标、决策日志和公告，重置活动进度并取消自动暂停。六位同学将回到宿舍，从第 1 天暂停开始。</p>
         <label>开始时间<select id="reset-time">
           <option value="45">07:30（默认）</option><option value="42">07:00（早起）</option><option value="0">00:00（午夜）</option>
         </select></label>
         <label class="check-row"><input type="checkbox" id="reset-personas">同时恢复默认人设</label>
-        <label class="check-row"><input type="checkbox" id="reset-record">重置后自动开始新录制</label>
-        <label id="reset-title-row" hidden>新录像标题（可选）<input id="reset-recording-title" maxlength="120"></label>
-        <div id="reset-active" hidden>
-          <p>当前录像将在重置前自动保存。</p>
-          <label class="check-row"><input type="checkbox" id="reset-discard">丢弃当前录像</label>
+        <div id="reset-active">
+          <strong>重置会删除本轮暂存录像</strong>
+          <p>未导出的内容将无法找回，包括上次导出后新增的片段。</p>
+          <button type="button" id="reset-export">先导出本轮</button>
         </div>
-        <p class="preserve-note">大模型配置与 API 密钥将完整保留。</p>
+        <p class="preserve-note">已保存和导入的录像、模型配置与 API 密钥将完整保留。</p>
         <p id="reset-feedback" class="dialog-status" role="status"></p>
         <footer><button type="button" id="cancel-reset" autofocus>取消</button><button id="confirm-reset" type="submit">确认重置</button></footer>
       </form>
     </dialog>
     <dialog id="recordings-dialog" class="archive-dialog" aria-labelledby="recordings-title">
       <header><h2 id="recordings-title">录像与回放</h2><button id="close-recordings" type="button">关闭</button></header>
-      <form id="record-form" class="handbook-form">
-        <label for="recording-title">录像标题（可选）</label>
-        <div class="record-fields"><input id="recording-title" maxlength="120"><button id="library-record-toggle" class="record-toggle" type="submit">● 开始录制</button></div>
+      <p id="record-unavailable" class="dialog-status" hidden>暂未连接自动录像功能，请检查内核版本。已保存的录像仍可回放与导出。</p>
+      <form id="record-form" class="handbook-form" hidden>
+        <div class="record-current">
+          <div><h3>本轮暂存</h3><p id="record-range"></p></div>
+          <button id="record-preview" type="button" title="暂停校园并回放本轮已记录的内容">预览本轮</button>
+        </div>
+        <p>校园自动记录运行过程。导出会保留一份副本并下载 JSON，不会中断仿真。重置时清除本轮暂存。</p>
+        <div class="record-fields">
+          <input id="recording-title" aria-label="录像标题（可选）" placeholder="录像标题（可选）" maxlength="100">
+          <button id="library-record-toggle" type="submit">导出录像</button>
+        </div>
       </form>
       <div class="library-heading"><h3>已保存的录像</h3><button id="import-recording" type="button">导入录像 (.json)</button></div>
       <input type="file" id="recording-file" accept=".json,application/json" hidden>
@@ -204,7 +275,11 @@
       <ul id="recordings-list"></ul>
     </dialog>
     <section id="replay-dock" class="float" aria-label="录像播放控制" hidden>
-      <div class="dock-time"><strong id="replay-time"></strong><output id="replay-position" for="replay-slider"></output></div>
+      <div class="dock-time">
+        <strong id="replay-time"></strong>
+        <select id="replay-activities" aria-label="跳转到活动现场" hidden></select>
+        <output id="replay-position" for="replay-slider"></output>
+      </div>
       <input id="replay-slider" type="range" min="0" step="1" value="0" aria-label="回放时间轴">
       <div class="dock-controls">
         <button id="replay-play" type="button" aria-label="播放回放">▶</button>
@@ -226,6 +301,12 @@
           <h3>学生模型分配</h3>
           <div id="model-bindings"></div>
         </fieldset>
+        <details id="model-stats">
+          <summary>模型调用统计</summary>
+          <p>本次内核启动以来，按学生和用途统计。成功指返回可解析的响应，耗时不含排队。</p>
+          <button type="button" id="refresh-model-stats">刷新统计</button>
+          <div id="model-stats-rows" role="status"></div>
+        </details>
         <p id="model-feedback" role="status"></p>
         <footer><button type="submit" id="save-models" disabled>保存配置</button></footer>
       </form>
