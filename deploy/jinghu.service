@@ -13,6 +13,7 @@ Environment=CAMPUS_SOCKET=/run/jinghu/kernel.sock
 Environment=CAMPUS_STATE_DIR=/var/lib/jinghu/state
 Environment=CAMPUS_RECORDINGS_DIR=/var/lib/jinghu/recordings
 Environment=CAMPUS_START_PAUSED=1
+Environment=CAMPUS_MEMORY_STRATEGY=hybrid
 RuntimeDirectory=jinghu
 RuntimeDirectoryMode=0750
 UMask=0007
